@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Clinic Operations</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+</head>
+<body>
+    <aside>
+        <div class="brand">
+            <span class="logo">+</span>
+            <div>Clinic Operations<small>Staff portal</small></div>
+        </div>
+        <nav id="nav"></nav>
+        <div class="aside-foot">SOFE 3700U · Group 25<br>Frontend prototype</div>
+    </aside>
+    <main>
+        <header>
+            <div>
+                <button id="menu" aria-label="Toggle navigation">☰</button>
+                <span>Clinic management system</span>
+            </div>
+            <div class="account">
+                <span id="roleLabel">Administrator</span>
+                <button id="logout">Sign out</button>
+            </div>
+        </header>
+        <section id="content"></section>
+        <footer>Demonstration data only · No real patient information</footer>
+    </main>
+    <dialog id="editor">
+        <form id="recordForm">
+            <h2 id="formTitle"></h2>
+            <div id="fields"></div>
+            <div class="actions">
+                <button type="button" id="cancel">Cancel</button>
+                <button class="primary" type="submit">Save record</button>
+            </div>
+        </form>
+    </dialog>
+    <section id="login" hidden>
+        <form id="loginForm" class="login-card">
+            <div class="logo">+</div>
+            <h1>Clinic Operations</h1>
+            <p>Sign in to the staff portal</p>
+            <label>Username<input required placeholder="Demo username" autocomplete="username"></label>
+            <label>Password<input type="password" required placeholder="Demo password" autocomplete="current-password"></label>
+            <label>Preview role<select id="role">
+                <option>Administrator</option>
+                <option>Provider</option>
+                <option>Front desk</option>
+            </select></label>
+            <button class("primary">Sign in</button>
+            <small>Prototype only: any nonempty username and password work. No authentication is performed.</small>
+
+        </form>
+
+    </section>
+
+    <div id "toast" role "status"></div>
+
+</body>
+
+</html>
