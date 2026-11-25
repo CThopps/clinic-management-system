@@ -1,19 +1,249 @@
 // Frontend-only data layer. Replace these operations with fetch() calls when the API is ready.
-const seed={patients:[{id:1,name:'Alex Morgan',email:'alex@example.test',phone:'555-0101'},{id:2,name:'Jamie Chen',email:'jamie@example.test',phone:'555-0102'},{id:3,name:'Taylor Singh',email:'taylor@example.test',phone:'555-0103'},{id:4,name:'Jordan Lee',email:'jordan@example.test',phone:'555-0104'}],providers:[{id:1,name:'Dr. Rivera',specialty:'Family medicine'},{id:2,name:'Dr. Patel',specialty:'Internal medicine'},{id:3,name:'Dr. Wilson',specialty:'General practice'}],appointments:[{id:1,patient:'Alex Morgan',provider:'Dr. Rivera',date:'2026-12-01',status:'Scheduled'},{id:2,patient:'Jamie Chen',provider:'Dr. Patel',date:'2026-12-02',status:'Scheduled'},{id:3,patient:'Taylor Singh',provider:'Dr. Rivera',date:'2026-12-02',status:'Completed'},{id:4,patient:'Jordan Lee',provider:'Dr. Wilson',date:'2026-12-03',status:'Cancelled'},{id:5,patient:'Alex Morgan',provider:'Dr. Rivera',date:'2026-12-04',status:'Scheduled'}],prescriptions:[{id:1,patient:'Alex Morgan',medication:'Amoxicillin',provider:'Dr. Rivera',status:'Active'},{id:2,patient:'Jamie Chen',medication:'Metformin',provider:'Dr. Patel',status:'Active'},{id:3,patient:'Alex Morgan',medication:'Cetirizine',provider:'Dr. Rivera',status:'Active'}],refills:[{id:1,patient:'Jamie Chen',medication:'Metformin',status:'Pending'},{id:2,patient:'Alex Morgan',medication:'Cetirizine',status:'Approved'}],inventory:[{id:1,medication:'Amoxicillin',quantity:80,threshold:20},{id:2,medication:'Metformin',quantity:12,threshold:25},{id:3,medication:'Cetirizine',quantity:45,threshold:15}],staff:[{id:1,name:'Demo administrator',role:'Administrator'},{id:2,name:'Dr. Rivera',role:'Provider'},{id:3,name:'Demo receptionist',role:'Front desk'}]};
-const config={patients:['Patients','Manage patient contact records.','name','email','phone'],providers:['Providers','Manage clinic providers.','name','specialty'],appointments:['Appointments','Schedule and track patient visits.','patient','provider','date','status'],prescriptions:['Prescriptions','Review and manage medication prescriptions.','patient','medication','provider','status'],refills:['Refill requests','Review and process prescription refill requests.','patient','medication','status'],inventory:['Medication inventory','Track medication stock and reorder thresholds.','medication','quantity','threshold'],staff:['Staff management','Manage staff account roles.','name','role']};
-const reports=[['vw_appointment_details','Appointment details','appointments'],['vw_busiest_providers','Busiest providers','counts'],['vw_repeat_prescription_patients','Repeat prescription patients','repeat'],['vw_appointment_coverage','Appointment coverage','coverage'],['vw_clinic_contact_directory','Clinic contact directory','directory'],['vw_low_stock_medications','Low stock medications','low'],['vw_pending_refills','Pending refills','pending'],['vw_provider_appointment_counts','Provider appointment counts','counts'],['vw_prescription_details','Prescription details','prescriptions'],['vw_refill_processing_overview','Refill processing overview','refills']];
-let data;try{data=JSON.parse(localStorage.getItem('clinic-demo-v1'))||structuredClone(seed)}catch{data=structuredClone(seed)}let page='dashboard',role='Administrator',report=0,editId=null;const $=s=>document.querySelector(s);const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const label=s=>s==='id'?'ID':s[0].toUpperCase()+s.slice(1);const save=()=>localStorage.setItem('clinic-demo-v1',JSON.stringify(data));function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',2500)}
-function allowed(k){return k!=='staff'||role==='Administrator'}function canEdit(k){return allowed(k)&&(role==='Administrator'||(role==='Provider'&&['prescriptions','refills','appointments'].includes(k))||(role==='Front desk'&&['patients','appointments'].includes(k)))}
-function nav(){const links=[['dashboard','▦','Dashboard'],['patients','♙','Patients'],['providers','✚','Providers'],['appointments','▣','Appointments'],['prescriptions','▤','Prescriptions'],['refills','↻','Refill requests'],['inventory','▧','Inventory'],['reports','▥','Reports / Views'],['staff','⚙','Staff management']];$('#nav').innerHTML='<div class="nav-label">Workspace</div>'+links.filter(x=>allowed(x[0])).map(x=>`<button data-page="${x[0]}" class="${page===x[0]?'active':''}"><span>${x[1]}</span>${x[2]}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>{page=b.dataset.page;$('aside').classList.remove('open');render()})}
-function table(rows,cols,editable=false){return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${esc(label(c))}</th>`).join('')}${editable?'<th>Actions</th>':''}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${cols.map(c=>`<td>${c==='status'?`<span class="pill ${['Pending','Scheduled'].includes(r[c])?'warn':['Cancelled','Rejected'].includes(r[c])?'muted':''}">${esc(r[c])}</span>`:esc(r[c])}</td>`).join('')}${editable?`<td><button class="small" data-edit="${Number(r.id)}">Edit</button> <button class="small danger" data-delete="${Number(r.id)}">Delete</button></td>`:''}</tr>`).join(''):`<tr><td colspan="${cols.length+Number(editable)}">No matching records.</td></tr>`}</tbody></table></div>`}
-function counts(){return data.providers.map(p=>({provider:p.name,appointments:data.appointments.filter(a=>a.provider===p.name).length}))}function dashboard(){let pending=data.refills.filter(r=>r.status==='Pending').length,low=data.inventory.filter(r=>r.quantity<=r.threshold).length;let stats=[['Patients',data.patients.length,'Registered records'],['Appointments',data.appointments.length,'All recorded visits'],['Pending refills',pending,'Awaiting review'],['Low stock',low,'Needs attention']];let c=counts(),max=Math.max(1,...c.map(x=>x.appointments));return `<div class="heading"><div><h1>Dashboard</h1><p>Overview of your clinic’s daily operations.</p></div><button class="primary" id="openAppointments">View appointments</button></div><div class="cards">${stats.map(s=>`<div class="card"><small>${s[0]}</small><strong>${s[1]}</strong><span class="detail">${s[2]}</span></div>`).join('')}</div><div class="columns"><div class="panel"><h2>Appointments by provider</h2>${c.map(x=>`<div class="bar-row"><span>${esc(x.provider)}</span><div class="track"><div class="fill" style="width:${100*x.appointments/max}%"></div></div><b>${x.appointments}</b></div>`).join('')}<div class="note">Live chart from local demonstration records</div></div><div class="panel"><h2>Inventory alerts</h2>${table(data.inventory.filter(r=>r.quantity<=r.threshold),['medication','quantity','threshold'])}</div></div><div class="panel"><h2>Scheduled appointments</h2>${table(data.appointments.filter(a=>a.status==='Scheduled'),['patient','provider','date','status'])}</div>`}
-function management(){let [title,desc,...fields]=config[page];let options=[...new Set(data[page].map(r=>r.status).filter(Boolean))];return `<div class="heading"><div><h1>${title}</h1><p>${desc}</p></div>${canEdit(page)?'<button class="primary" id="add">+ Add record</button>':''}</div><div class="panel"><div class="toolbar"><input type="search" id="search" placeholder="Search records…" aria-label="Search records">${options.length?`<select id="filter" aria-label="Filter status"><option value="">All statuses</option>${options.map(o=>`<option>${esc(o)}</option>`).join('')}</select>`:''}<button id="export">Export CSV</button></div><div id="results">${table(data[page],['id',...fields],canEdit(page))}</div><div class="note" id="recordCount">${data[page].length} records · Local demo data</div></div>`}
-function filtered(){let q=($('#search')?.value||'').toLowerCase(),f=$('#filter')?.value||'';return data[page].filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))&&(!f||r.status===f))}function refreshTable(){let rows=filtered();$('#results').innerHTML=table(rows,['id',...config[page].slice(2)],canEdit(page));$('#recordCount').textContent=`${rows.length} records · Local demo data`;bindRows()}
-function bindRows(){document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>openEditor(Number(b.dataset.edit)));document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{if(!canEdit(page))return;if(confirm('Delete this demo record?')){data[page]=data[page].filter(r=>r.id!==Number(b.dataset.delete));save();render();toast('Record deleted')}})}
-function openEditor(id=null){if(!canEdit(page))return;editId=id;let r=data[page].find(x=>x.id===id)||{};$('#formTitle').textContent=id?'Edit record':'Add record';$('#fields').innerHTML=config[page].slice(2).map(f=>{let opts=f==='patient'?data.patients.map(x=>x.name):f==='provider'?data.providers.map(x=>x.name):f==='medication'&&page!=='inventory'?data.inventory.map(x=>x.medication):f==='role'?['Administrator','Provider','Front desk']:f==='status'?({appointments:['Scheduled','Completed','Cancelled'],prescriptions:['Active','Completed','Cancelled'],refills:['Pending','Approved','Rejected']})[page]:null;let type=({email:'email',date:'date',quantity:'number',threshold:'number',phone:'tel'})[f]||'text';return `<label>${label(f)}${opts?`<select name="${f}" required><option value="">Select…</option>${opts.map(o=>`<option ${r[f]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`:`<input name="${f}" type="${type}" ${type==='number'?'min="0" step="1"':''} value="${esc(r[f])}" required>`}</label>`}).join('');$('#editor').showModal()}
-$('#recordForm').onsubmit=e=>{e.preventDefault();if(!canEdit(page))return;let r=Object.fromEntries(new FormData(e.target));for(let k of ['quantity','threshold'])if(k in r)r[k]=Number(r[k]);if(editId){let i=data[page].findIndex(x=>x.id===editId);data[page][i]={id:editId,...r}}else data[page].push({id:Math.max(0,...data[page].map(x=>x.id))+1,...r});save();$('#editor').close();render();toast('Record saved')};$('#cancel').onclick=()=>$('#editor').close();
-function reportRows(type){switch(type){case'counts':return [counts(),['provider','appointments']];case'repeat':return [data.patients.map(p=>({patient:p.name,prescriptions:data.prescriptions.filter(r=>r.patient===p.name).length})).filter(p=>p.prescriptions>1),['patient','prescriptions']];case'coverage':return [data.providers.map(p=>({provider:p.name,scheduled:data.appointments.filter(a=>a.provider===p.name&&a.status==='Scheduled').length})),['provider','scheduled']];case'directory':return [data.patients.map(p=>({name:p.name,email:p.email,phone:p.phone})),['name','email','phone']];case'low':return [data.inventory.filter(r=>r.quantity<=r.threshold),['medication','quantity','threshold']];case'pending':return [data.refills.filter(r=>r.status==='Pending'),['patient','medication','status']];default:return [data[type],config[type].slice(2)]}}
-function reportPage(){let [rows,cols]=reportRows(reports[report][2]);if(report===1)rows=[...rows].sort((a,b)=>b.appointments-a.appointments).slice(0,1);return `<h1>Reports & SQL views</h1><p>Preview the ten Phase II report interfaces.</p><div class="report-list">${reports.map((r,i)=>`<button data-report="${i}" class="${i===report?'active':''}">${i+1}. ${r[1]}</button>`).join('')}</div><div class="panel"><div class="heading"><div><h2>${reports[report][1]}</h2><span class="note">${reports[report][0]}</span></div><button id="reportExport">Export CSV</button></div>${table(rows,cols)}<div class="note">Illustrative JavaScript results only. Actual SQL view results will come from the backend.</div></div>`}
-function csv(rows,cols){let quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';let blob=new Blob([[cols.map(quote).join(','),...rows.map(r=>cols.map(c=>quote(r[c])).join(','))].join('\r\n')],{type:'text/csv;charset=utf-8'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=page+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function render(){if(!allowed(page))page='dashboard';nav();$('#roleLabel').textContent=role;$('#content').innerHTML=page==='dashboard'?dashboard():page==='reports'?reportPage():management();if(page==='dashboard')$('#openAppointments').onclick=()=>{page='appointments';render()};else if(page==='reports'){document.querySelectorAll('[data-report]').forEach(b=>b.onclick=()=>{report=Number(b.dataset.report);render()});$('#reportExport').onclick=()=>{let [rows,cols]=reportRows(reports[report][2]);if(report===1)rows=[...rows].sort((a,b)=>b.appointments-a.appointments).slice(0,1);csv(rows,cols)}}else{$('#search').oninput=refreshTable;if($('#filter'))$('#filter').onchange=refreshTable;if($('#add'))$('#add').onclick=()=>openEditor();$('#export').onclick=()=>csv(filtered(),['id',...config[page].slice(2)]);bindRows()}}
-$('#menu').onclick=()=>$('aside').classList.toggle('open');$('#logout').onclick=()=>{$('#login').hidden=false;$('#loginForm').reset()};$('#loginForm').onsubmit=e=>{e.preventDefault();role=$('#role').value;page='dashboard';$('#login').hidden=true;render()};render();$('#login').hidden=false;
+const seed = {
+  patients: [
+    { id: 1, name: 'Alex Morgan', email: 'alex@example.test', phone: '555-0101' },
+    { id: 2, name: 'Jamie Chen', email: 'jamie@example.test', phone: '555-0102' },
+    { id: 3, name: 'Taylor Singh', email: 'taylor@example.test', phone: '555-0103' },
+    { id: 4, name: 'Jordan Lee', email: 'jordan@example.test', phone: '555-0104' }
+  ],
+  providers: [
+    { id: 1, name: 'Dr. Rivera', specialty: 'Family medicine' },
+    { id: 2, name: 'Dr. Patel', specialty: 'Internal medicine' },
+    { id: 3, name: 'Dr. Wilson', specialty: 'General practice' }
+  ],
+  appointments: [
+    { id: 1, patient: 'Alex Morgan', provider: 'Dr. Rivera', date: '2026-12-01', status: 'Scheduled' },
+    { id: 2, patient: 'Jamie Chen', provider: 'Dr. Patel', date: '2026-12-02', status: 'Scheduled' },
+    { id: 3, patient: 'Taylor Singh', provider: 'Dr. Rivera', date: '2026-12-02', status: 'Completed' },
+    { id: 4, patient: 'Jordan Lee', provider: 'Dr. Wilson', date: '2026-12-03', status: 'Cancelled' },
+    { id: 5, patient: 'Alex Morgan', provider: 'Dr. Rivera', date: '2026-12-04', status: 'Scheduled' }
+  ],
+  prescriptions: [
+    { id: 1, patient: 'Alex Morgan', medication: 'Amoxicillin', provider: 'Dr. Rivera', status: 'Active' },
+    { id: 2, patient: 'Jamie Chen', medication: 'Metformin', provider: 'Dr. Patel', status: 'Active' },
+    { id: 3, patient: 'Alex Morgan', medication: 'Cetirizine', provider: 'Dr. Rivera', status: 'Active' }
+  ],
+  refills: [
+    { id: 1, patient: 'Jamie Chen', medication: 'Metformin', status: 'Pending' },
+    { id: 2, patient: 'Alex Morgan', medication: 'Cetirizine', status: 'Approved' }
+  ],
+  inventory: [
+    { id: 1, medication: 'Amoxicillin', quantity: 80, threshold: 20 },
+    { id: 2, medication: 'Metformin', quantity: 12, threshold: 25 },
+    { id: 3, medication: 'Cetirizine', quantity: 45, threshold: 15 }
+  ],
+  staff: [
+    { id: 1, name: 'Demo administrator', role: 'Administrator' },
+    { id: 2, name: 'Dr. Rivera', role: 'Provider' },
+    { id: 3, name: 'Demo receptionist', role: 'Front desk' }
+  ]
+};
+const config = {
+  patients: ['Patients', 'Manage patient contact records.', 'name', 'email', 'phone'],
+  providers: ['Providers', 'Manage clinic providers.', 'name', 'specialty'],
+  appointments: ['Appointments', 'Schedule and track patient visits.', 'patient', 'provider', 'date', 'status'],
+  prescriptions: ['Prescriptions', 'Review and manage medication prescriptions.', 'patient', 'medication', 'provider', 'status'],
+  refills: ['Refill requests', 'Review and process prescription refill requests.', 'patient', 'medication', 'status'],
+  inventory: ['Medication inventory', 'Track medication stock and reorder thresholds.', 'medication', 'quantity', 'threshold'],
+  staff: ['Staff management', 'Manage staff account roles.', 'name', 'role']
+};
+const reports = [
+  ['vw_appointment_details', 'Appointment details', 'appointments'],
+  ['vw_busiest_providers', 'Busiest providers', 'counts'],
+  ['vw_repeat_prescription_patients', 'Repeat prescription patients', 'repeat'],
+  ['vw_appointment_coverage', 'Appointment coverage', 'coverage'],
+  ['vw_clinic_contact_directory', 'Clinic contact directory', 'directory'],
+  ['vw_low_stock_medications', 'Low stock medications', 'low'],
+  ['vw_pending_refills', 'Pending refills', 'pending'],
+  ['vw_provider_appointment_counts', 'Provider appointment counts', 'counts'],
+  ['vw_prescription_details', 'Prescription details', 'prescriptions'],
+  ['vw_refill_processing_overview', 'Refill processing overview', 'refills']
+];
+let data;
+try {
+  data = JSON.parse(localStorage.getItem('clinic-demo-v1')) || structuredClone(seed)
+} catch {
+  data = structuredClone(seed)
+}
+let page = 'dashboard', role = 'Administrator', report = 0, editId = null;
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const label = s => s === 'id' ? 'ID' : s[0].toUpperCase() + s.slice(1);
+const save = () => localStorage.setItem('clinic-demo-v1', JSON.stringify(data));
+
+function toast(s) {
+  $('#toast').textContent = s;
+  $('#toast').style.display = 'block';
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => $('#toast').style.display = 'none', 2500)
+}
+
+function allowed(k) {
+  return k !== 'staff' || role === 'Administrator'
+}
+
+function canEdit(k) {
+  return allowed(k) && (role === 'Administrator' || (role === 'Provider' && ['prescriptions', 'refills', 'appointments'].includes(k)) || (role === 'Front desk' && ['patients', 'appointments'].includes(k)))
+}
+
+function nav() {
+  const links = [['dashboard', '▦', 'Dashboard'], ['patients', '♙', 'Patients'], ['providers', '✚', 'Providers'], ['appointments', '▣', 'Appointments'], ['prescriptions', '▤', 'Prescriptions'], ['refills', '↻', 'Refill requests'], ['inventory', '▧', 'Inventory'], ['reports', '▥', 'Reports / Views'], ['staff', '⚙', 'Staff management']];
+  $('#nav').innerHTML = '<div class="nav-label">Workspace</div>' + links.filter(x => allowed(x[0])).map(x => `<button data-page="${x[0]}" class="${page === x[0] ? 'active' : ''}"><span>${x[1]}</span>${x[2]}</button>`).join('');
+  $('#nav').querySelectorAll('button').forEach(b => b.onclick = () => {
+    page = b.dataset.page;
+    $('aside').classList.remove('open');
+    render()
+  })
+}
+
+function table(rows, cols, editable = false) {
+  return `<div class="table-wrap"><table><thead><tr>${cols.map(c => `<th>${esc(label(c))}</th>`).join('')}${editable ? '<th>Actions</th>' : ''}</tr></thead><tbody>${rows.length ? rows.map(r => `<tr>${cols.map(c => `<td>${c === 'status' ? `<span class="pill ${['Pending', 'Scheduled'].includes(r[c]) ? 'warn' : ['Cancelled', 'Rejected'].includes(r[c]) ? 'muted' : ''}">${esc(r[c])}</span>` : esc(r[c])}</td>`).join('')}${editable ? `<td><button class="small" data-edit="${Number(r.id)}">Edit</button> <button class="small danger" data-delete="${Number(r.id)}">Delete</button></td>` : ''}</tr>`).join('') : `<tr><td colspan="${cols.length + Number(editable)}">No matching records.</td></tr>`}</tbody></table></div>`
+}
+
+function counts() {
+  return data.providers.map(p => ({ provider: p.name, appointments: data.appointments.filter(a => a.provider === p.name).length }))
+}
+
+function dashboard() {
+  let pending = data.refills.filter(r => r.status === 'Pending').length, low = data.inventory.filter(r => r.quantity <= r.threshold).length;
+  let stats = [['Patients', data.patients.length, 'Registered records'], ['Appointments', data.appointments.length, 'All recorded visits'], ['Pending refills', pending, 'Awaiting review'], ['Low stock', low, 'Needs attention']];
+  let c = counts(), max = Math.max(1, ...c.map(x => x.appointments));
+  return `<div class="heading"><div><h1>Dashboard</h1><p>Overview of your clinic’s daily operations.</p></div><button class="primary" id="openAppointments">View appointments</button></div><div class="cards">${stats.map(s => `<div class="card"><small>${s[0]}</small><strong>${s[1]}</strong><span class="detail">${s[2]}</span></div>`).join('')}</div><div class="columns"><div class="panel"><h2>Appointments by provider</h2>${c.map(x => `<div class="bar-row"><span>${esc(x.provider)}</span><div class="track"><div class="fill" style="width:${100 * x.appointments / max}%"></div></div><b>${x.appointments}</b></div>`).join('')}<div class="note">Live chart from local demonstration records</div></div><div class="panel"><h2>Inventory alerts</h2>${table(data.inventory.filter(r => r.quantity <= r.threshold), ['medication', 'quantity', 'threshold'])}</div></div><div class="panel"><h2>Scheduled appointments</h2>${table(data.appointments.filter(a => a.status === 'Scheduled'), ['patient', 'provider', 'date', 'status'])}</div>`
+}
+
+function management() {
+  let [title, desc, ...fields] = config[page];
+  let options = [...new Set(data[page].map(r => r.status).filter(Boolean))];
+  return `<div class="heading"><div><h1>${title}</h1><p>${desc}</p></div>${canEdit(page) ? '<button class="primary" id="add">+ Add record</button>' : ''}</div><div class="panel"><div class="toolbar"><input type="search" id="search" placeholder="Search records…" aria-label="Search records">${options.length ? `<select id="filter" aria-label="Filter status"><option value="">All statuses</option>${options.map(o => `<option>${esc(o)}</option>`).join('')}</select>` : ''}<button id="export">Export CSV</button></div><div id="results">${table(data[page], ['id', ...fields], canEdit(page))}</div><div class="note" id="recordCount">${data[page].length} records · Local demo data</div></div>`
+}
+
+function filtered() {
+  let q = ($('#search')?.value || '').toLowerCase(), f = $('#filter')?.value || '';
+  return data[page].filter(r => Object.values(r).some(v => String(v).toLowerCase().includes(q)) && (!f || r.status === f))
+}
+
+function refreshTable() {
+  let rows = filtered();
+  $('#results').innerHTML = table(rows, ['id', ...config[page].slice(2)], canEdit(page));
+  $('#recordCount').textContent = `${rows.length} records · Local demo data`;
+  bindRows()
+}
+
+function bindRows() {
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openEditor(Number(b.dataset.edit)));
+  document.querySelectorAll('[data-delete]').forEach(b => b.onclick = () => {
+    if (!canEdit(page)) return;
+    if (confirm('Delete this demo record?')) {
+      data[page] = data[page].filter(r => r.id !== Number(b.dataset.delete));
+      save();
+      render();
+      toast('Record deleted')
+    }
+  })
+}
+
+function openEditor(id = null) {
+  if (!canEdit(page)) return;
+  editId = id;
+  let r = data[page].find(x => x.id === id) || {};
+  $('#formTitle').textContent = id ? 'Edit record' : 'Add record';
+  $('#fields').innerHTML = config[page].slice(2).map(f => {
+    let opts = f === 'patient' ? data.patients.map(x => x.name) : f === 'provider' ? data.providers.map(x => x.name) : f === 'medication' && page !== 'inventory' ? data.inventory.map(x => x.medication) : f === 'role' ? ['Administrator', 'Provider', 'Front desk'] : f === 'status' ? ({ appointments: ['Scheduled', 'Completed', 'Cancelled'], prescriptions: ['Active', 'Completed', 'Cancelled'], refills: ['Pending', 'Approved', 'Rejected'] })[page] : null;
+    let type = ({ email: 'email', date: 'date', quantity: 'number', threshold: 'number', phone: 'tel' })[f] || 'text';
+    return `<label>${label(f)}${opts ? `<select name="${f}" required><option value="">Select…</option>${opts.map(o => `<option ${r[f] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input name="${f}" type="${type}" ${type === 'number' ? 'min="0" step="1"' : ''} value="${esc(r[f])}" required>`}</label>`
+  }).join('');
+  $('#editor').showModal()
+}
+
+$('#recordForm').onsubmit = e => {
+  e.preventDefault();
+  if (!canEdit(page)) return;
+  let r = Object.fromEntries(new FormData(e.target));
+  for (let k of ['quantity', 'threshold']) if (k in r) r[k] = Number(r[k]);
+  if (editId) {
+    let i = data[page].findIndex(x => x.id === editId);
+    data[page][i] = { id: editId, ...r }
+  } else data[page].push({ id: Math.max(0, ...data[page].map(x => x.id)) + 1, ...r });
+  save();
+  $('#editor').close();
+  render();
+  toast('Record saved')
+};
+$('#cancel').onclick = () => $('#editor').close();
+
+function reportRows(type) {
+  switch (type) {
+    case 'counts':
+      return [counts(), ['provider', 'appointments']];
+    case 'repeat':
+      return [data.patients.map(p => ({ patient: p.name, prescriptions: data.prescriptions.filter(r => r.patient === p.name).length })).filter(p => p.prescriptions > 1), ['patient', 'prescriptions']];
+    case 'coverage':
+      return [data.providers.map(p => ({ provider: p.name, scheduled: data.appointments.filter(a => a.provider === p.name && a.status === 'Scheduled').length })), ['provider', 'scheduled']];
+    case 'directory':
+      return [data.patients.map(p => ({ name: p.name, email: p.email, phone: p.phone })), ['name', 'email', 'phone']];
+    case 'low':
+      return [data.inventory.filter(r => r.quantity <= r.threshold), ['medication', 'quantity', 'threshold']];
+    case 'pending':
+      return [data.refills.filter(r => r.status === 'Pending'), ['patient', 'medication', 'status']];
+    default:
+      return [data[type], config[type].slice(2)]
+  }
+}
+
+function reportPage() {
+  let [rows, cols] = reportRows(reports[report][2]);
+  if (report === 1) rows = [...rows].sort((a, b) => b.appointments - a.appointments).slice(0, 1);
+  return `<h1>Reports & SQL views</h1><p>Preview the ten Phase II report interfaces.</p><div class="report-list">${reports.map((r, i) => `<button data-report="${i}" class="${i === report ? 'active' : ''}">${i + 1}. ${r[1]}</button>`).join('')}</div><div class="panel"><div class="heading"><div><h2>${reports[report][1]}</h2><span class="note">${reports[report][0]}</span></div><button id="reportExport">Export CSV</button></div>${table(rows, cols)}<div class="note">Illustrative JavaScript results only. Actual SQL view results will come from the backend.</div></div>`
+}
+
+function csv(rows, cols) {
+  let quote = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  let blob = new Blob([[cols.map(quote).join(','), ...rows.map(r => cols.map(c => quote(r[c])).join(','))].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  let a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = page + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+function render() {
+  if (!allowed(page)) page = 'dashboard';
+  nav();
+  $('#roleLabel').textContent = role;
+  $('#content').innerHTML = page === 'dashboard' ? dashboard() : page === 'reports' ? reportPage() : management();
+  if (page === 'dashboard') $('#openAppointments').onclick = () => {
+    page = 'appointments';
+    render()
+  }; else if (page === 'reports') {
+    document.querySelectorAll('[data-report]').forEach(b => b.onclick = () => {
+      report = Number(b.dataset.report);
+      render()
+    });
+    $('#reportExport').onclick = () => {
+      let [rows, cols] = reportRows(reports[report][2]);
+      if (report === 1) rows = [...rows].sort((a, b) => b.appointments - a.appointments).slice(0, 1);
+      csv(rows, cols)
+    }
+  } else {
+    $('#search').oninput = refreshTable;
+    if ($('#filter')) $('#filter').onchange = refreshTable;
+    if ($('#add')) $('#add').onclick = () => openEditor();
+    $('#export').onclick = () => csv(filtered(), ['id', ...config[page].slice(2)]);
+    bindRows()
+  }
+}
+
+$('#menu').onclick = () => $('aside').classList.toggle('open');
+$('#logout').onclick = () => {
+  $('#login').hidden = false;
+  $('#loginForm').reset()
+};
+$('#loginForm').onsubmit = e => {
+  e.preventDefault();
+  role = $('#role').value;
+  page = 'dashboard';
+  $('#login').hidden = true;
+  render()
+};
+render();
+$('#login').hidden = false;
