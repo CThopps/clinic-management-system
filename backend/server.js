@@ -73,6 +73,13 @@ app.use(
     require('./routes/patients')
 );
 
+// Provider management routes
+app.use(
+    '/api/providers',
+    requireRole('Administrator', 'Provider', 'Receptionist'),
+    require('./routes/providers')
+);
+
 
 // Start the local server
 app.listen(PORT, 'localhost', () => {
