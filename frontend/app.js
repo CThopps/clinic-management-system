@@ -206,10 +206,101 @@ function csv(rows, cols) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
+async function renderPatients() {
+    $('#content').innerHTML = `
+        <div class="heading">
+            <div>
+                <h1>Patients</h1>
+                <p>Manage patient contact records.</p>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="toolbar">
+                <input type="search" id="search"
+                    placeholder="Search records..."
+                    aria-label="Search records">
+
+                <button id="export" disabled>
+                    Export CSV
+                </button>
+            </div>
+
+            <div id="results">Loading patients...</div>
+            <div class="note" id="recordCount"></div>
+        </div>
+    `;
+
+    const results = $('#results');
+    const search = $('#search');
+    const recordCount = $('#recordCount');
+    const exportButton = $('#export');
+
+    try {
+        const response = await fetch('/api/patients');
+
+        if (!response.ok) {
+            throw new Error('Failed to retrieve patients');
+        }
+
+        const patients = await response.json();
+        const columns = ['id', 'name', 'email', 'phone'];
+
+        // Ignore the response if the user has changed pages
+        if (!results.isConnected) return;
+
+        // Filter the retrieved records
+        function filterPatients() {
+            const query = search.value.toLowerCase();
+
+            return patients.filter(patient =>
+                Object.values(patient).some(value =>
+                    String(value).toLowerCase().includes(query)
+                )
+            );
+        }
+
+        // Display the patient records
+        function displayPatients() {
+            const rows = filterPatients();
+
+            results.innerHTML = table(rows, columns, false);
+
+            recordCount.textContent =
+                `${rows.length} records · PostgreSQL database`;
+        }
+
+        search.oninput = displayPatients;
+
+        exportButton.onclick = () => {
+            csv(filterPatients(), columns);
+        };
+
+        exportButton.disabled = false;
+
+        displayPatients();
+
+    } catch (error) {
+        console.error(error);
+
+        if (results.isConnected) {
+            results.textContent =
+                'Unable to retrieve patient records.';
+        }
+    }
+}
+
 function render() {
   if (!allowed(page)) page = 'dashboard';
   nav();
   $('#roleLabel').textContent = role;
+
+   // Retrieve patients from PostgreSQL
+    if (page === 'patients') {
+        renderPatients();
+        return;
+    }
+
   $('#content').innerHTML = page === 'dashboard' ? dashboard() : page === 'reports' ? reportPage() : management();
   if (page === 'dashboard') $('#openAppointments').onclick = () => {
     page = 'appointments';
