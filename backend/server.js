@@ -43,6 +43,10 @@ app.get('/api/database-test', async (req, res) => {
     }
 });
 
+// Patient management routes
+app.use('/api/patients', require('./routes/patients'));
+
+
 // Start the local server
 app.listen(PORT, 'localhost', () => {
     console.log(`Server running at http://localhost:${PORT}`);
