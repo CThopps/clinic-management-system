@@ -65,7 +65,7 @@ try {
 } catch {
   data = structuredClone(seed)
 }
-let page = 'dashboard', role = 'Administrator', report = 0, editId = null;
+let page = 'dashboard', role = null, report = 0, editId = null;
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const label = s => s === 'id' ? 'ID' : s[0].toUpperCase() + s.slice(1);
@@ -79,11 +79,34 @@ function toast(s) {
 }
 
 function allowed(k) {
-  return k !== 'staff' || role === 'Administrator'
+    if (role === 'Administrator') {
+        return true;
+    }
+    if (role === 'Provider') {
+        return !['staff', 'reports'].includes(k);
+    }
+    if (role === 'Receptionist') {
+        return ['patients', 'providers', 'appointments'].includes(k);
+    }
+    if (role === 'Pharmacist') {
+        return ['prescriptions', 'refills', 'inventory'].includes(k);
+    }
+    return false;
 }
 
 function canEdit(k) {
-  return allowed(k) && (role === 'Administrator' || (role === 'Provider' && ['prescriptions', 'refills', 'appointments'].includes(k)) || (role === 'Front desk' && ['patients', 'appointments'].includes(k)))
+    if (!allowed(k)) return false;
+    if (role === 'Administrator') return true;
+    if (role === 'Provider') {
+        return ['appointments', 'prescriptions', 'refills'].includes(k);
+    }
+    if (role === 'Receptionist') {
+        return ['patients', 'appointments'].includes(k);
+    }
+    if (role === 'Pharmacist') {
+        return ['inventory', 'refills'].includes(k);
+    }
+    return false;
 }
 
 function nav() {
@@ -291,7 +314,18 @@ async function renderPatients() {
 }
 
 function render() {
-  if (!allowed(page)) page = 'dashboard';
+  if (!role) return;
+
+  if (!allowed(page)) {
+    if (role === 'Receptionist') {
+        page = 'patients';
+    } else if (role === 'Pharmacist') {
+        page = 'inventory';
+    } else {
+        page = 'dashboard';
+    }
+  }
+
   nav();
   $('#roleLabel').textContent = role;
 
@@ -324,17 +358,119 @@ function render() {
   }
 }
 
-$('#menu').onclick = () => $('aside').classList.toggle('open');
-$('#logout').onclick = () => {
-  $('#login').hidden = false;
-  $('#loginForm').reset()
+
+// Menu button
+$('#menu').onclick = () => {
+    $('aside').classList.toggle('open');
 };
-$('#loginForm').onsubmit = e => {
-  e.preventDefault();
-  role = $('#role').value;
-  page = 'dashboard';
-  $('#login').hidden = true;
-  render()
+
+// Display login screen
+function showLogin() {
+    role = null;
+
+    $('#login').hidden = false;
+    $('#loginForm').reset();
+    $('#loginError').textContent = '';
+    $('#content').innerHTML = '';
+    $('#nav').innerHTML = '';
+    $('#roleLabel').textContent = '';
+
+    if ($('#editor').open) {
+        $('#editor').close();
+    }
+}
+
+// Open application after login
+function showApplication(user) {
+    role = user.role;
+    page = 'dashboard';
+
+    $('#loginError').textContent = '';
+    $('#login').hidden = true;
+    $('#loginForm').reset();
+
+    render();
+}
+
+// Login
+$('#loginForm').onsubmit = async event => {
+    event.preventDefault();
+
+    const username = $('#username').value;
+    const password = $('#password').value;
+
+    try {
+        const response = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                username,
+                password
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            $('#loginError').textContent = result.error;
+            return;
+        }
+
+        showApplication(result);
+
+    } catch (error) {
+        console.error(error);
+
+        $('#loginError').textContent =
+            'Unable to connect to server';
+    }
 };
+
+// Logout
+$('#logout').onclick = async () => {
+    try {
+        const response = await fetch('/api/auth/logout', {
+            method: 'POST'
+        });
+
+        if (response.ok) {
+            showLogin();
+        } else {
+            toast('Logout failed');
+        }
+
+    } catch (error) {
+        toast('Logout failed');
+    }
+};
+
+// Check existing session on page load
+async function checkSession() {
+    const button = $('#loginForm').querySelector('button');
+
+    button.disabled = true;
+
+    try {
+        const response = await fetch('/api/auth/me');
+
+        if (response.ok) {
+            const user = await response.json();
+            showApplication(user);
+        } else {
+            showLogin();
+        }
+
+    } catch (error) {
+        showLogin();
+
+    } finally {
+        button.disabled = false;
+    }
+}
+
+checkSession();
+
 render();
 $('#login').hidden = false;

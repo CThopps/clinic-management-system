@@ -23,7 +23,7 @@
                 <span>Clinic management system</span>
             </div>
             <div class="account">
-                <span id="roleLabel">Administrator</span>
+                <span id="roleLabel"></span>
                 <button id="logout">Sign out</button>
             </div>
         </header>
@@ -40,24 +40,42 @@
             </div>
         </form>
     </dialog>
-    <section id="login" hidden>
-        <form id="loginForm" class="login-card">
-            <div class="logo">+</div>
-            <h1>Clinic Operations</h1>
-            <p>Sign in to the staff portal</p>
-            <label>Username<input required placeholder="Demo username" autocomplete="username"></label>
-            <label>Password<input type="password" required placeholder="Demo password" autocomplete="current-password"></label>
-            <label>Preview role<select id="role">
-                <option>Administrator</option>
-                <option>Provider</option>
-                <option>Front desk</option>
-            </select></label>
-            <button class("primary">Sign in</button>
-            <small>Prototype only: any nonempty username and password work. No authentication is performed.</small>
+    
+<section id="login">
+    <form id="loginForm" class="login-card">
 
-        </form>
+        <div class="logo">+</div>
 
-    </section>
+        <h1>Clinic Operations</h1>
+
+        <p>Sign in to the staff portal</p>
+
+        <label>
+            Username
+            <input id="username" type="text"
+                autocomplete="username"
+                placeholder="Username" required>
+        </label>
+
+        <label>
+            Password
+            <input id="password" type="password"
+                autocomplete="current-password"
+                placeholder="Password" required>
+        </label>
+
+        <p id="loginError" style="color: #a32d35;"
+           role="alert"></p>
+
+        <button class="primary" type="submit">
+            Sign in
+        </button>
+
+        <small>Authorized clinic staff only.</small>
+
+    </form>
+</section>
+
 
     <div id "toast" role "status"></div>
 

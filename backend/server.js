@@ -1,15 +1,34 @@
-
 const express = require('express');
 const path = require('path');
+const session = require('express-session');
 require('dotenv').config();
 
 const pool = require('./db');
+const requireRole = require('./middleware/authMiddleware');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Allow the server to receive JSON data
 app.use(express.json());
+
+// Session management
+app.use(session({
+    secret: process.env.SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+        httpOnly: true,
+        sameSite: 'strict',
+        maxAge: 60 * 60 * 1000
+    }
+}));
+
+// Prevent caching of API responses
+app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+});
 
 // Serve existing frontend files
 app.use(express.static(
@@ -24,7 +43,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // Test database connectivity
-app.get('/api/database-test', async (req, res) => {
+app.get('/api/database-test', requireRole('Administrator'), async (req, res) => {
     try {
         const result = await pool.query(
             'SELECT CURRENT_DATABASE() AS database, NOW() AS server_time'
@@ -43,8 +62,16 @@ app.get('/api/database-test', async (req, res) => {
     }
 });
 
+
+// Authentication routes
+app.use('/api/auth', require('./routes/auth'));
+
 // Patient management routes
-app.use('/api/patients', require('./routes/patients'));
+app.use(
+    '/api/patients',
+    requireRole('Administrator', 'Provider', 'Receptionist'),
+    require('./routes/patients')
+);
 
 
 // Start the local server
