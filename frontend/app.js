@@ -229,88 +229,297 @@ function csv(rows, cols) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
+
 async function renderPatients() {
+    const editable =
+        role === 'Administrator' || role === 'Receptionist';
+
+    let patients = [];
+    let editingId = null;
+
     $('#content').innerHTML = `
-        <div class="heading">
-            <div>
-                <h1>Patients</h1>
-                <p>Manage patient contact records.</p>
+        <div id="patientModule">
+            <h1>Patients</h1>
+
+            <div class="panel">
+                <input id="search" placeholder="Search patients...">
+
+                ${editable ? `
+                    <button id="addPatient" class="primary">
+                        Add Patient
+                    </button>
+                ` : ''}
+
+                <button id="export">Export CSV</button>
+
+                <p id="patientMessage" role="alert"></p>
+
+                <div id="patientEditor" hidden>
+                    <h2 id="patientFormTitle">Add Patient</h2>
+
+                    <form id="patientForm">
+                        <label>Username
+                            <input name="username" required>
+                        </label>
+
+                        <label>First Name
+                            <input name="first_name" required>
+                        </label>
+
+                        <label>Last Name
+                            <input name="last_name" required>
+                        </label>
+
+                        <label>Email
+                            <input name="email" type="email" required>
+                        </label>
+
+                        <label>Date of Birth
+                            <input name="date_of_birth" type="date" required>
+                        </label>
+
+                        <label>Phone
+                            <input name="phone" type="tel" required>
+                        </label>
+
+                        <label>Emergency Contact
+                            <input name="emergency_contact" required>
+                        </label>
+
+                        <button type="submit" class="primary">
+                            Save Patient
+                        </button>
+
+                        <button type="button" id="cancelPatient">
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
             </div>
-        </div>
-
-        <div class="panel">
-            <div class="toolbar">
-                <input type="search" id="search"
-                    placeholder="Search records..."
-                    aria-label="Search records">
-
-                <button id="export" disabled>
-                    Export CSV
-                </button>
-            </div>
-
-            <div id="results">Loading patients...</div>
-            <div class="note" id="recordCount"></div>
         </div>
     `;
 
+    const module = $('#patientModule');
+    const form = $('#patientForm');
+    const editor = $('#patientEditor');
+    const message = $('#patientMessage');
     const results = $('#results');
     const search = $('#search');
-    const recordCount = $('#recordCount');
-    const exportButton = $('#export');
 
-    try {
-        const response = await fetch('/api/patients');
+    // Display success or error messages
+    function notify(text, error = false) {
+        message.textContent = text;
+        message.style.color = error ? '#a32d35' : '#0d9488';
+    }
+
+    // Send requests to the patient API
+    async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            showLogin();
+            throw new Error('Login required');
+        }
 
         if (!response.ok) {
-            throw new Error('Failed to retrieve patients');
+            throw new Error(data.error);
         }
 
-        const patients = await response.json();
-        const columns = ['id', 'name', 'email', 'phone'];
+        return data;
+    }
 
-        // Ignore the response if the user has changed pages
-        if (!results.isConnected) return;
+    // Filter displayed patients
+    function filteredPatients() {
+        const term = search.value.toLowerCase();
 
-        // Filter the retrieved records
-        function filterPatients() {
-            const query = search.value.toLowerCase();
+        return patients.filter(patient =>
+            [patient.name, patient.email, patient.phone]
+                .join(' ')
+                .toLowerCase()
+                .includes(term)
+        );
+    }
 
-            return patients.filter(patient =>
-                Object.values(patient).some(value =>
-                    String(value).toLowerCase().includes(query)
-                )
-            );
-        }
+    // Display patient records
+    function displayPatients() {
+        const rows = filteredPatients();
 
-        // Display the patient records
-        function displayPatients() {
-            const rows = filterPatients();
+        results.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Phone</th>
+                        ${editable ? '<th>Actions</th>' : ''}
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        `;
 
-            results.innerHTML = table(rows, columns, false);
+        const tbody = results.querySelector('tbody');
 
-            recordCount.textContent =
-                `${rows.length} records · PostgreSQL database`;
-        }
+        rows.forEach(patient => {
+            const tr = document.createElement('tr');
 
-        search.oninput = displayPatients;
+            ['id', 'name', 'email', 'phone'].forEach(column => {
+                const td = document.createElement('td');
+                td.textContent = patient[column];
+                tr.appendChild(td);
+            });
 
-        exportButton.onclick = () => {
-            csv(filterPatients(), columns);
-        };
+            if (editable) {
+                const actions = document.createElement('td');
 
-        exportButton.disabled = false;
+                const edit = document.createElement('button');
+                edit.textContent = 'Edit';
+                edit.onclick = () => openPatientForm(patient);
 
-        displayPatients();
+                const remove = document.createElement('button');
+                remove.textContent = 'Delete';
+                remove.onclick = () => deletePatient(patient.id);
 
-    } catch (error) {
-        console.error(error);
+                actions.append(edit, ' ', remove);
+                tr.appendChild(actions);
+            }
 
-        if (results.isConnected) {
-            results.textContent =
-                'Unable to retrieve patient records.';
+            tbody.appendChild(tr);
+        });
+
+        $('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL database`;
+    }
+
+    // READ patients from PostgreSQL
+    async function loadPatients() {
+        try {
+            patients = await request('/api/patients');
+
+            if (module.isConnected) {
+                displayPatients();
+            }
+
+        } catch (error) {
+            notify(error.message, true);
         }
     }
+
+    // Open form for adding or editing
+    function openPatientForm(patient = null) {
+        if (!editable) return;
+
+        form.reset();
+        notify('');
+
+        editingId = patient ? patient.id : null;
+
+        $('#patientFormTitle').textContent =
+            patient ? 'Edit Patient' : 'Add Patient';
+
+        form.elements.username.disabled = patient !== null;
+
+        if (patient) {
+            [
+                'username',
+                'first_name',
+                'last_name',
+                'email',
+                'date_of_birth',
+                'phone',
+                'emergency_contact'
+            ].forEach(field => {
+                form.elements[field].value = patient[field] || '';
+            });
+        }
+
+        editor.hidden = false;
+    }
+
+    // CREATE or UPDATE patient
+    form.onsubmit = async event => {
+        event.preventDefault();
+
+        if (!editable) return;
+
+        const data = Object.fromEntries(new FormData(form));
+        const updating = editingId !== null;
+
+        const url = updating
+            ? `/api/patients/${editingId}`
+            : '/api/patients';
+
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+
+        try {
+            const result = await request(url, {
+                method: updating ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+            editor.hidden = true;
+            form.reset();
+
+            notify(result.message);
+            await loadPatients();
+
+        } catch (error) {
+            notify(error.message, true);
+
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    // DELETE patient
+    async function deletePatient(id) {
+        if (!editable) return;
+
+        if (!confirm('Are you sure you want to delete this patient?')) {
+            return;
+        }
+
+        try {
+            const result = await request(`/api/patients/${id}`, {
+                method: 'DELETE'
+            });
+
+            editor.hidden = true;
+            notify(result.message);
+
+            await loadPatients();
+
+        } catch (error) {
+            notify(error.message, true);
+        }
+    }
+
+    // Button and search events
+    if (editable) {
+        $('#addPatient').onclick = () => openPatientForm();
+    }
+
+    $('#cancelPatient').onclick = () => {
+        editor.hidden = true;
+        form.reset();
+    };
+
+    search.oninput = displayPatients;
+
+    $('#export').onclick = () => {
+        csv(filteredPatients(), ['id', 'name', 'email', 'phone']);
+    };
+
+    await loadPatients();
 }
 
 function render() {
