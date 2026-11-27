@@ -2767,6 +2767,78 @@ async function renderStaff() {
     await loadStaff();
 }
 
+async function renderDashboard() {
+    $('#content').innerHTML = `
+        <div id="dashboardModule">
+            <h1>Dashboard</h1>
+
+            <div class="panel">
+                <h2>Clinic Overview</h2>
+
+                <p id="dashboardMessage"></p>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Category</th>
+                            <th>Total</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="dashboardResults"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+
+    const module = $('#dashboardModule');
+    const results = $('#dashboardResults');
+    const message = $('#dashboardMessage');
+
+    try {
+        const response = await fetch('/api/dashboard');
+        const data = await response.json();
+
+        if (!module.isConnected) return;
+
+        if (response.status === 401) {
+            showLogin();
+            return;
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        const statistics = [
+            ['Total Patients', data.total_patients],
+            ['Total Providers', data.total_providers],
+            ['Total Appointments', data.total_appointments],
+            ['Scheduled Appointments', data.scheduled_appointments],
+            ['Total Prescriptions', data.total_prescriptions],
+            ['Pending Refills', data.pending_refills],
+            ['Total Medications', data.total_medications],
+            ['Low Stock Medications', data.low_stock_medications]
+        ];
+
+        statistics.forEach(([label, value]) => {
+            const tr = document.createElement('tr');
+
+            const name = document.createElement('td');
+            name.textContent = label;
+
+            const count = document.createElement('td');
+            count.textContent = value;
+
+            tr.append(name, count);
+            results.appendChild(tr);
+        });
+
+    } catch (error) {
+        message.textContent = error.message;
+    }
+}
+
 function render() {
   if (!role) return;
 
@@ -2782,6 +2854,12 @@ function render() {
 
   nav();
   $('#roleLabel').textContent = role;
+
+    // Retrieve dashboard statistics from PostgreSQL
+    if (page === 'dashboard') {
+        renderDashboard();
+        return;
+    }
 
    // Retrieve patients from PostgreSQL
     if (page === 'patients') {
