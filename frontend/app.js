@@ -2472,6 +2472,301 @@ async function renderRefills() {
     await loadRefills();
 }
 
+async function renderStaff() {
+    let staff = [];
+    let editingId = null;
+
+    $('#content').innerHTML = `
+        <div id="staffModule">
+            <h1>Staff Management</h1>
+
+            <div class="panel">
+                <input id="search"
+                    placeholder="Search staff...">
+
+                <button id="addStaff" class="primary">
+                    Add Staff
+                </button>
+
+                <button id="export">Export CSV</button>
+
+                <p id="staffMessage" role="alert"></p>
+
+                <div id="staffEditor" hidden>
+                    <h2 id="staffFormTitle">Add Staff</h2>
+
+                    <form id="staffForm">
+                        <label>Username
+                            <input name="username" required>
+                        </label>
+
+                        <label>Email
+                            <input name="email"
+                                type="email" required>
+                        </label>
+
+                        <label>Role
+                            <select name="role" required>
+                                <option value="Administrator">
+                                    Administrator
+                                </option>
+
+                                <option value="Receptionist">
+                                    Receptionist
+                                </option>
+
+                                <option value="Pharmacist">
+                                    Pharmacist
+                                </option>
+
+                                <option value="Billing Specialist">
+                                    Billing Specialist
+                                </option>
+                            </select>
+                        </label>
+
+                        <button type="submit" class="primary">
+                            Save Staff
+                        </button>
+
+                        <button type="button" id="cancelStaff">
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
+            </div>
+        </div>
+    `;
+
+    const module = $('#staffModule');
+    const form = $('#staffForm');
+    const editor = $('#staffEditor');
+    const message = $('#staffMessage');
+    const results = $('#results');
+    const search = $('#search');
+
+    const columns = [
+        'id',
+        'username',
+        'email',
+        'role',
+        'created_at'
+    ];
+
+    // Send requests to the backend
+    async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            if (module.isConnected) {
+                showLogin();
+            }
+
+            throw new Error('Login required');
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        return data;
+    }
+
+    // Search staff accounts
+    function filteredStaff() {
+        const term = search.value.toLowerCase();
+
+        return staff.filter(member =>
+            [
+                member.username,
+                member.email,
+                member.role
+            ].join(' ').toLowerCase().includes(term)
+        );
+    }
+
+    // Display staff accounts
+    function displayStaff() {
+        const rows = filteredStaff();
+
+        results.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Username</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Created At</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody></tbody>
+            </table>
+        `;
+
+        const tbody = results.querySelector('tbody');
+
+        rows.forEach(member => {
+            const tr = document.createElement('tr');
+
+            columns.forEach(column => {
+                const td = document.createElement('td');
+
+                if (column === 'created_at') {
+                    td.textContent = member[column]
+                        ? new Date(member[column]).toLocaleString()
+                        : '';
+                } else {
+                    td.textContent = member[column];
+                }
+
+                tr.appendChild(td);
+            });
+
+            const actions = document.createElement('td');
+
+            const edit = document.createElement('button');
+            edit.textContent = 'Edit';
+            edit.onclick = () => openStaffForm(member);
+
+            const remove = document.createElement('button');
+            remove.textContent = 'Delete';
+            remove.onclick = () => deleteStaff(member.id);
+
+            actions.append(edit, ' ', remove);
+            tr.appendChild(actions);
+
+            tbody.appendChild(tr);
+        });
+
+        module.querySelector('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL database`;
+    }
+
+    // READ staff accounts
+    async function loadStaff() {
+        try {
+            staff = await request('/api/staff');
+
+            if (module.isConnected) {
+                displayStaff();
+            }
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Open add or edit form
+    function openStaffForm(member = null) {
+        form.reset();
+        message.textContent = '';
+
+        editingId = member ? member.id : null;
+
+        module.querySelector('#staffFormTitle').textContent =
+            member ? 'Edit Staff' : 'Add Staff';
+
+        // Role cannot change after creation
+        form.elements.role.disabled = member !== null;
+
+        if (member) {
+            form.elements.username.value = member.username;
+            form.elements.email.value = member.email;
+            form.elements.role.value = member.role;
+        }
+
+        editor.hidden = false;
+    }
+
+    // CREATE or UPDATE staff account
+    form.onsubmit = async event => {
+        event.preventDefault();
+
+        const updating = editingId !== null;
+
+        const data = {
+            username: form.elements.username.value,
+            email: form.elements.email.value,
+            role: form.elements.role.value
+        };
+
+        const url = updating
+            ? `/api/staff/${editingId}`
+            : '/api/staff';
+
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+
+        try {
+            const result = await request(url, {
+                method: updating ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+            editor.hidden = true;
+            form.reset();
+
+            message.textContent = result.message;
+
+            await loadStaff();
+
+        } catch (error) {
+            message.textContent = error.message;
+
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    // DELETE staff account
+    async function deleteStaff(id) {
+        if (!confirm('Delete this staff account?')) {
+            return;
+        }
+
+        try {
+            const result = await request(
+                `/api/staff/${id}`,
+                { method: 'DELETE' }
+            );
+
+            editor.hidden = true;
+            message.textContent = result.message;
+
+            await loadStaff();
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Button and search events
+    $('#addStaff').onclick = () => openStaffForm();
+
+    $('#cancelStaff').onclick = () => {
+        editor.hidden = true;
+        form.reset();
+    };
+
+    search.oninput = displayStaff;
+
+    $('#export').onclick = () => {
+        csv(filteredStaff(), columns);
+    };
+
+    await loadStaff();
+}
+
 function render() {
   if (!role) return;
 
@@ -2521,6 +2816,12 @@ function render() {
     // Retrieve refill requests from PostgreSQL
     if (page === 'refills') {
         renderRefills();
+        return;
+    }
+
+    // Retrieve staff from PostgreSQL
+    if (page === 'staff') {
+       renderStaff();
         return;
     }
 

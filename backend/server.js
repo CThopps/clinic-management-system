@@ -108,6 +108,13 @@ app.use(
     require('./routes/refills')
 );
 
+// Staff management routes
+app.use(
+    '/api/staff',
+    requireRole('Administrator'),
+    require('./routes/staff')
+);
+
 // Start the local server
 app.listen(PORT, 'localhost', () => {
     console.log(`Server running at http://localhost:${PORT}`);
