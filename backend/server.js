@@ -94,6 +94,13 @@ app.use(
     require('./routes/medications')
 );
 
+// Prescription management routes
+app.use(
+    '/api/prescriptions',
+    requireRole('Administrator', 'Provider', 'Pharmacist'),
+    require('./routes/prescriptions')
+);
+
 // Start the local server
 app.listen(PORT, 'localhost', () => {
     console.log(`Server running at http://localhost:${PORT}`);

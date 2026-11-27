@@ -1573,6 +1573,553 @@ async function renderInventory() {
     await loadMedications();
 }
 
+async function renderPrescriptions() {
+    const editable = [
+        'Administrator',
+        'Provider'
+    ].includes(role);
+
+    let prescriptions = [];
+    let patients = [];
+    let providers = [];
+    let appointments = [];
+    let medications = [];
+    let editingId = null;
+
+    $('#content').innerHTML = `
+        <div id="prescriptionModule">
+            <h1>Prescriptions</h1>
+
+            <div class="panel">
+                <input id="search"
+                    placeholder="Search prescriptions...">
+
+                ${editable ? `
+                    <button id="addPrescription" class="primary">
+                        Add Prescription
+                    </button>
+                ` : ''}
+
+                <button id="export">Export CSV</button>
+
+                <p id="prescriptionMessage" role="alert"></p>
+
+                <div id="prescriptionEditor" hidden>
+                    <h2 id="prescriptionFormTitle">
+                        Add Prescription
+                    </h2>
+
+                    <form id="prescriptionForm">
+                        <label>Patient
+                            <select name="patient_id" required>
+                            </select>
+                        </label>
+
+                        <label>Provider
+                            <select name="provider_id" required>
+                            </select>
+                        </label>
+
+                        <label>Appointment (Optional)
+                            <select name="appointment_id">
+                            </select>
+                        </label>
+
+                        <label>Date Issued
+                            <input name="date_issued"
+                                type="date" required>
+                        </label>
+
+                        <label>Notes
+                            <textarea name="notes"></textarea>
+                        </label>
+
+                        <h3>Medications</h3>
+
+                        <div id="prescriptionItems"></div>
+
+                        <button type="button" id="addItem">
+                            Add Medication
+                        </button>
+
+                        <button type="submit" class="primary">
+                            Save Prescription
+                        </button>
+
+                        <button type="button" id="cancelPrescription">
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
+            </div>
+        </div>
+    `;
+
+    const module = $('#prescriptionModule');
+    const form = $('#prescriptionForm');
+    const editor = $('#prescriptionEditor');
+    const message = $('#prescriptionMessage');
+    const results = $('#results');
+    const search = $('#search');
+    const itemsContainer = $('#prescriptionItems');
+
+    const columns = [
+        'id',
+        'patient_name',
+        'provider_name',
+        'appointment_id',
+        'date_issued',
+        'medications',
+        'notes'
+    ];
+
+    // Send requests to the backend
+    async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            if (module.isConnected) {
+                showLogin();
+            }
+
+            throw new Error('Login required');
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        return data;
+    }
+
+    // Convert medication items into readable text
+    function medicationText(prescription) {
+        return prescription.items.map(item =>
+            `${item.medication_name}, ${item.dosage}, ` +
+            `${item.frequency}, Qty: ${item.quantity_prescribed}, ` +
+            `Refills: ${item.refills_allowed}`
+        ).join('; ');
+    }
+
+    // Search prescriptions
+    function filteredPrescriptions() {
+        const term = search.value.toLowerCase();
+
+        return prescriptions.filter(prescription =>
+            [
+                prescription.patient_name,
+                prescription.provider_name,
+                prescription.date_issued,
+                prescription.notes,
+                medicationText(prescription)
+            ].join(' ').toLowerCase().includes(term)
+        );
+    }
+
+    // Display prescription records
+    function displayPrescriptions() {
+        const rows = filteredPrescriptions();
+
+        results.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Patient</th>
+                        <th>Provider</th>
+                        <th>Appointment ID</th>
+                        <th>Date Issued</th>
+                        <th>Medications</th>
+                        <th>Notes</th>
+                        ${editable ? '<th>Actions</th>' : ''}
+                    </tr>
+                </thead>
+
+                <tbody></tbody>
+            </table>
+        `;
+
+        const tbody = results.querySelector('tbody');
+
+        rows.forEach(prescription => {
+            const tr = document.createElement('tr');
+
+            columns.forEach(column => {
+                const td = document.createElement('td');
+
+                td.textContent = column === 'medications'
+                    ? medicationText(prescription)
+                    : prescription[column] ?? '';
+
+                tr.appendChild(td);
+            });
+
+            if (editable) {
+                const actions = document.createElement('td');
+
+                const edit = document.createElement('button');
+                edit.textContent = 'Edit';
+                edit.onclick = () =>
+                    openPrescriptionForm(prescription);
+
+                const remove = document.createElement('button');
+                remove.textContent = 'Delete';
+                remove.onclick = () =>
+                    deletePrescription(prescription.id);
+
+                actions.append(edit, ' ', remove);
+                tr.appendChild(actions);
+            }
+
+            tbody.appendChild(tr);
+        });
+
+        module.querySelector('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL database`;
+    }
+
+    // READ prescriptions
+    async function loadPrescriptions() {
+        try {
+            prescriptions = await request('/api/prescriptions');
+
+            if (module.isConnected) {
+                displayPrescriptions();
+            }
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Populate dropdown menus
+    function populateDropdown(select, rows, placeholder) {
+        select.replaceChildren();
+
+        select.appendChild(new Option(placeholder, ''));
+
+        rows.forEach(row => {
+            select.appendChild(
+                new Option(row.name, row.id)
+            );
+        });
+    }
+
+    // Display appointments matching the selected patient and provider
+    function updateAppointments() {
+        const patientId = Number(
+            form.elements.patient_id.value
+        );
+
+        const providerId = Number(
+            form.elements.provider_id.value
+        );
+
+        const matching = appointments.filter(appointment =>
+            appointment.patient_id === patientId &&
+            appointment.provider_id === providerId
+        );
+
+        populateDropdown(
+            form.elements.appointment_id,
+            matching.map(appointment => ({
+                id: appointment.id,
+                name: appointment.appointment_date.replace('T', ' ')
+            })),
+            'No Appointment'
+        );
+    }
+
+    // Add a medication item to the form
+    function addMedicationItem(item = null) {
+        const row = document.createElement('fieldset');
+
+        row.innerHTML = `
+            <label>Medication
+                <select name="medication_id" required>
+                </select>
+            </label>
+
+            <label>Dosage
+                <input name="dosage" required>
+            </label>
+
+            <label>Frequency
+                <input name="frequency" required>
+            </label>
+
+            <label>Quantity
+                <input name="quantity_prescribed"
+                    type="number" min="1" step="1" required>
+            </label>
+
+            <label>Refills Allowed
+                <input name="refills_allowed"
+                    type="number" min="0" step="1"
+                    value="0" required>
+            </label>
+
+            <button type="button" class="removeItem">
+                Remove Medication
+            </button>
+        `;
+
+        populateDropdown(
+            row.querySelector('[name="medication_id"]'),
+            medications,
+            'Select Medication'
+        );
+
+        if (item) {
+            [
+                'medication_id',
+                'dosage',
+                'frequency',
+                'quantity_prescribed',
+                'refills_allowed'
+            ].forEach(field => {
+                row.querySelector(`[name="${field}"]`).value =
+                    item[field];
+            });
+        }
+
+        row.querySelector('.removeItem').onclick = () => {
+            if (itemsContainer.children.length > 1) {
+                row.remove();
+            } else {
+                message.textContent =
+                    'At least one medication is required';
+            }
+        };
+
+        itemsContainer.appendChild(row);
+    }
+
+    // Open add or edit form
+    async function openPrescriptionForm(prescription = null) {
+        if (!editable) return;
+
+        editor.hidden = true;
+        form.reset();
+        itemsContainer.replaceChildren();
+        message.textContent = '';
+
+        try {
+            [patients, providers, appointments, medications] =
+                await Promise.all([
+                    request('/api/patients'),
+                    request('/api/providers'),
+                    request('/api/appointments'),
+                    request('/api/medications')
+                ]);
+
+            if (!module.isConnected) return;
+
+            populateDropdown(
+                form.elements.patient_id,
+                patients,
+                'Select Patient'
+            );
+
+            populateDropdown(
+                form.elements.provider_id,
+                providers,
+                'Select Provider'
+            );
+
+            editingId = prescription
+                ? prescription.id
+                : null;
+
+            module.querySelector(
+                '#prescriptionFormTitle'
+            ).textContent = prescription
+                ? 'Edit Prescription'
+                : 'Add Prescription';
+
+            // Patient and provider remain fixed when editing
+            form.elements.patient_id.disabled =
+                prescription !== null;
+
+            form.elements.provider_id.disabled =
+                prescription !== null;
+
+            if (prescription) {
+                form.elements.patient_id.value =
+                    prescription.patient_id;
+
+                form.elements.provider_id.value =
+                    prescription.provider_id;
+
+                form.elements.date_issued.value =
+                    prescription.date_issued;
+
+                form.elements.notes.value =
+                    prescription.notes || '';
+
+                updateAppointments();
+
+                form.elements.appointment_id.value =
+                    prescription.appointment_id ?? '';
+
+                prescription.items.forEach(item =>
+                    addMedicationItem(item)
+                );
+
+                if (!prescription.items.length) {
+                    addMedicationItem();
+                }
+
+            } else {
+                updateAppointments();
+                addMedicationItem();
+            }
+
+            editor.hidden = false;
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // CREATE or UPDATE prescription
+    form.onsubmit = async event => {
+        event.preventDefault();
+
+        if (!editable) return;
+
+        const items = Array.from(itemsContainer.children)
+            .map(row => ({
+                medication_id: Number(
+                    row.querySelector('[name="medication_id"]').value
+                ),
+
+                dosage:
+                    row.querySelector('[name="dosage"]').value,
+
+                frequency:
+                    row.querySelector('[name="frequency"]').value,
+
+                quantity_prescribed: Number(
+                    row.querySelector(
+                        '[name="quantity_prescribed"]'
+                    ).value
+                ),
+
+                refills_allowed: Number(
+                    row.querySelector(
+                        '[name="refills_allowed"]'
+                    ).value
+                )
+            }));
+
+        const data = {
+            patient_id: Number(form.elements.patient_id.value),
+
+            provider_id: Number(form.elements.provider_id.value),
+
+            appointment_id: form.elements.appointment_id.value
+                ? Number(form.elements.appointment_id.value)
+                : null,
+
+            date_issued: form.elements.date_issued.value,
+
+            notes: form.elements.notes.value,
+
+            items
+        };
+
+        const updating = editingId !== null;
+
+        const url = updating
+            ? `/api/prescriptions/${editingId}`
+            : '/api/prescriptions';
+
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+
+        try {
+            const result = await request(url, {
+                method: updating ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+            editor.hidden = true;
+            form.reset();
+
+            message.textContent = result.message;
+
+            await loadPrescriptions();
+
+        } catch (error) {
+            message.textContent = error.message;
+
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    // DELETE prescription
+    async function deletePrescription(id) {
+        if (!editable) return;
+
+        if (!confirm('Delete this prescription?')) {
+            return;
+        }
+
+        try {
+            const result = await request(
+                `/api/prescriptions/${id}`,
+                { method: 'DELETE' }
+            );
+
+            editor.hidden = true;
+            message.textContent = result.message;
+
+            await loadPrescriptions();
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Button events
+    if (editable) {
+        $('#addPrescription').onclick = () =>
+            openPrescriptionForm();
+    }
+
+    $('#addItem').onclick = () => addMedicationItem();
+
+    $('#cancelPrescription').onclick = () => {
+        editor.hidden = true;
+        form.reset();
+    };
+
+    form.elements.patient_id.onchange = updateAppointments;
+    form.elements.provider_id.onchange = updateAppointments;
+
+    search.oninput = displayPrescriptions;
+
+    $('#export').onclick = () => {
+        const rows = filteredPrescriptions().map(prescription => ({
+            ...prescription,
+            medications: medicationText(prescription)
+        }));
+
+        csv(rows, columns);
+    };
+
+    await loadPrescriptions();
+}
+
 function render() {
   if (!role) return;
 
@@ -1612,6 +2159,12 @@ function render() {
         renderInventory();
         return;
     }
+
+    // Retrieve prescriptions from PostgreSQL
+    if (page === 'prescriptions') {
+        renderPrescriptions();
+        return;
+}
 
   $('#content').innerHTML = page === 'dashboard' ? dashboard() : page === 'reports' ? reportPage() : management();
   if (page === 'dashboard') $('#openAppointments').onclick = () => {
