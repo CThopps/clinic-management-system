@@ -522,6 +522,307 @@ async function renderPatients() {
     await loadPatients();
 }
 
+
+async function renderProviders() {
+    const editable = role === 'Administrator';
+
+    let providers = [];
+    let editingId = null;
+
+    $('#content').innerHTML = `
+        <div id="providerModule">
+            <h1>Providers</h1>
+
+            <div class="panel">
+                <input id="search" placeholder="Search providers...">
+
+                ${editable ? `
+                    <button id="addProvider" class="primary">
+                        Add Provider
+                    </button>
+                ` : ''}
+
+                <button id="export">Export CSV</button>
+
+                <p id="providerMessage" role="alert"></p>
+
+                <div id="providerEditor" hidden>
+                    <h2 id="providerFormTitle">Add Provider</h2>
+
+                    <form id="providerForm">
+                        <label>Username
+                            <input name="username" required>
+                        </label>
+
+                        <label>First Name
+                            <input name="first_name" required>
+                        </label>
+
+                        <label>Last Name
+                            <input name="last_name" required>
+                        </label>
+
+                        <label>Email
+                            <input name="email" type="email" required>
+                        </label>
+
+                        <label>Specialty
+                            <input name="specialty" required>
+                        </label>
+
+                        <label>License Number
+                            <input name="license_number" required>
+                        </label>
+
+                        <button type="submit" class="primary">
+                            Save Provider
+                        </button>
+
+                        <button type="button" id="cancelProvider">
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
+            </div>
+        </div>
+    `;
+
+    const module = $('#providerModule');
+    const form = $('#providerForm');
+    const editor = $('#providerEditor');
+    const message = $('#providerMessage');
+    const results = $('#results');
+    const search = $('#search');
+
+    const columns = [
+        'id', 'name', 'email', 'specialty', 'license_number'
+    ];
+
+    // Display success or error messages
+    function notify(text, error = false) {
+        message.textContent = text;
+        message.style.color = error ? '#a32d35' : '#0d9488';
+    }
+
+    // Send requests to the provider API
+    async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            if (module.isConnected) {
+                showLogin();
+            }
+
+            throw new Error('Login required');
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        return data;
+    }
+
+    // Filter displayed providers
+    function filteredProviders() {
+        const term = search.value.toLowerCase();
+
+        return providers.filter(provider =>
+            [
+                provider.name,
+                provider.email,
+                provider.specialty,
+                provider.license_number
+            ]
+                .join(' ')
+                .toLowerCase()
+                .includes(term)
+        );
+    }
+
+    // Display provider records
+    function displayProviders() {
+        const rows = filteredProviders();
+
+        results.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Specialty</th>
+                        <th>License Number</th>
+                        ${editable ? '<th>Actions</th>' : ''}
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        `;
+
+        const tbody = results.querySelector('tbody');
+
+        rows.forEach(provider => {
+            const tr = document.createElement('tr');
+
+            columns.forEach(column => {
+                const td = document.createElement('td');
+                td.textContent = provider[column];
+                tr.appendChild(td);
+            });
+
+            if (editable) {
+                const actions = document.createElement('td');
+
+                const edit = document.createElement('button');
+                edit.textContent = 'Edit';
+                edit.onclick = () => openProviderForm(provider);
+
+                const remove = document.createElement('button');
+                remove.textContent = 'Delete';
+                remove.onclick = () => deleteProvider(provider.id);
+
+                actions.append(edit, ' ', remove);
+                tr.appendChild(actions);
+            }
+
+            tbody.appendChild(tr);
+        });
+
+        $('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL database`;
+    }
+
+    // READ providers from PostgreSQL
+    async function loadProviders() {
+        try {
+            providers = await request('/api/providers');
+
+            if (module.isConnected) {
+                displayProviders();
+            }
+
+        } catch (error) {
+            notify(error.message, true);
+        }
+    }
+
+    // Open form for adding or editing
+    function openProviderForm(provider = null) {
+        if (!editable) return;
+
+        form.reset();
+        notify('');
+
+        editingId = provider ? provider.id : null;
+
+        $('#providerFormTitle').textContent =
+            provider ? 'Edit Provider' : 'Add Provider';
+
+        form.elements.username.disabled = provider !== null;
+
+        if (provider) {
+            [
+                'username',
+                'first_name',
+                'last_name',
+                'email',
+                'specialty',
+                'license_number'
+            ].forEach(field => {
+                form.elements[field].value = provider[field] || '';
+            });
+        }
+
+        editor.hidden = false;
+    }
+
+    // CREATE or UPDATE provider
+    form.onsubmit = async event => {
+        event.preventDefault();
+
+        if (!editable) return;
+
+        const data = Object.fromEntries(new FormData(form));
+        const updating = editingId !== null;
+
+        const url = updating
+            ? `/api/providers/${editingId}`
+            : '/api/providers';
+
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+
+        try {
+            const result = await request(url, {
+                method: updating ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+            editor.hidden = true;
+            form.reset();
+
+            notify(result.message);
+            await loadProviders();
+
+        } catch (error) {
+            notify(error.message, true);
+
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    // DELETE provider
+    async function deleteProvider(id) {
+        if (!editable) return;
+
+        if (!confirm('Are you sure you want to delete this provider?')) {
+            return;
+        }
+
+        try {
+            const result = await request(`/api/providers/${id}`, {
+                method: 'DELETE'
+            });
+
+            editor.hidden = true;
+            notify(result.message);
+
+            await loadProviders();
+
+        } catch (error) {
+            notify(error.message, true);
+        }
+    }
+
+    // Button and search events
+    if (editable) {
+        $('#addProvider').onclick = () => openProviderForm();
+    }
+
+    $('#cancelProvider').onclick = () => {
+        editor.hidden = true;
+        form.reset();
+    };
+
+    search.oninput = displayProviders;
+
+    $('#export').onclick = () => {
+        csv(filteredProviders(), columns);
+    };
+
+    await loadProviders();
+}
+
+
 function render() {
   if (!role) return;
 
@@ -541,6 +842,12 @@ function render() {
    // Retrieve patients from PostgreSQL
     if (page === 'patients') {
         renderPatients();
+        return;
+    }
+
+    // Retrieve providers from PostgreSQL
+    if (page === 'providers') {
+        renderProviders();
         return;
     }
 
