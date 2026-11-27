@@ -2894,6 +2894,10 @@ async function renderReports() {
                     Export CSV
                 </button>
 
+                <button id="exportPDF" disabled>
+                    Export PDF
+                </button>
+
                 <p id="reportMessage" role="alert"></p>
 
                 <div id="results"></div>
@@ -2907,6 +2911,7 @@ async function renderReports() {
     const results = $('#results');
     const message = $('#reportMessage');
     const exportButton = $('#export');
+    const pdfButton = $('#exportPDF');
 
     let rows = [];
     let columns = [];
@@ -2981,6 +2986,7 @@ async function renderReports() {
         message.textContent = '';
         results.innerHTML = '';
         exportButton.disabled = true;
+        pdfButton.disabled = true;
 
         module.querySelector('#recordCount').textContent = '';
 
@@ -2999,6 +3005,7 @@ async function renderReports() {
 
             displayReport();
             exportButton.disabled = false;
+            pdfButton.disabled = false;
 
         } catch (error) {
             if (currentRequest === requestId) {
@@ -3035,6 +3042,35 @@ async function renderReports() {
     // Export selected report
     exportButton.onclick = () => {
         csv(rows, columns);
+    };
+
+    // Export selected report as PDF
+    pdfButton.onclick = async () => {
+        try {
+            const view = select.value;
+
+            const response = await fetch(
+                `/api/reports/${view}/pdf`
+            );
+
+            if (!response.ok) {
+                throw new Error('Failed to export PDF');
+            }
+
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+
+            const link = document.createElement('a');
+
+            link.href = url;
+            link.download = `${view}.pdf`;
+            link.click();
+
+            URL.revokeObjectURL(url);
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
     };
 
     await loadViews();
