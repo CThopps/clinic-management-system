@@ -80,6 +80,12 @@ app.use(
     require('./routes/providers')
 );
 
+// Appointment management routes
+app.use(
+    '/api/appointments',
+    requireRole('Administrator', 'Provider', 'Receptionist'),
+    require('./routes/appointments')
+);
 
 // Start the local server
 app.listen(PORT, 'localhost', () => {

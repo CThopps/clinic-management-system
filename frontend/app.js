@@ -822,6 +822,435 @@ async function renderProviders() {
     await loadProviders();
 }
 
+async function renderAppointments() {
+    const editable = [
+        'Administrator',
+        'Provider',
+        'Receptionist'
+    ].includes(role);
+
+    let appointments = [];
+    let editingId = null;
+
+    $('#content').innerHTML = `
+        <div id="appointmentModule">
+            <h1>Appointments</h1>
+
+            <div class="panel">
+                <input id="search"
+                    placeholder="Search appointments...">
+
+                <select id="filter">
+                    <option value="">All Statuses</option>
+                    <option value="SCHEDULED">Scheduled</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="CANCELLED">Cancelled</option>
+                    <option value="NO-SHOW">No Show</option>
+                </select>
+
+                ${editable ? `
+                    <button id="addAppointment" class="primary">
+                        Add Appointment
+                    </button>
+                ` : ''}
+
+                <button id="export">Export CSV</button>
+
+                <p id="appointmentMessage" role="alert"></p>
+
+                <div id="appointmentEditor" hidden>
+                    <h2 id="appointmentFormTitle">
+                        Add Appointment
+                    </h2>
+
+                    <form id="appointmentForm">
+                        <label>Patient
+                            <select name="patient_id" required>
+                            </select>
+                        </label>
+
+                        <label>Provider
+                            <select name="provider_id" required>
+                            </select>
+                        </label>
+
+                        <label>Appointment Date and Time
+                            <input name="appointment_date"
+                                type="datetime-local" required>
+                        </label>
+
+                        <label>Status
+                            <select name="status" required>
+                                <option value="SCHEDULED">
+                                    Scheduled
+                                </option>
+                                <option value="COMPLETED">
+                                    Completed
+                                </option>
+                                <option value="CANCELLED">
+                                    Cancelled
+                                </option>
+                                <option value="NO-SHOW">
+                                    No Show
+                                </option>
+                            </select>
+                        </label>
+
+                        <label>Reason for Visit
+                            <input name="reason_for_visit" required>
+                        </label>
+
+                        <label>
+                            <input name="is_holiday_closure"
+                                type="checkbox">
+                            Holiday Closure
+                        </label>
+
+                        <button type="submit" class="primary">
+                            Save Appointment
+                        </button>
+
+                        <button type="button" id="cancelAppointment">
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
+            </div>
+        </div>
+    `;
+
+    const module = $('#appointmentModule');
+    const form = $('#appointmentForm');
+    const editor = $('#appointmentEditor');
+    const message = $('#appointmentMessage');
+    const results = $('#results');
+    const search = $('#search');
+    const filter = $('#filter');
+
+    const columns = [
+        'id',
+        'patient_name',
+        'provider_name',
+        'appointment_date',
+        'status',
+        'reason_for_visit',
+        'is_holiday_closure'
+    ];
+
+    // Display success or error messages
+    function notify(text, error = false) {
+        message.textContent = text;
+        message.style.color = error ? '#a32d35' : '#0d9488';
+    }
+
+    // Send requests to the backend
+    async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            if (module.isConnected) {
+                showLogin();
+            }
+
+            throw new Error('Login required');
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        return data;
+    }
+
+    // Search and filter appointments
+    function filteredAppointments() {
+        const term = search.value.toLowerCase();
+        const status = filter.value;
+
+        return appointments.filter(appointment => {
+            const matchesSearch = [
+                appointment.patient_name,
+                appointment.provider_name,
+                appointment.appointment_date,
+                appointment.reason_for_visit,
+                appointment.status
+            ].join(' ').toLowerCase().includes(term);
+
+            const matchesStatus =
+                !status || appointment.status === status;
+
+            return matchesSearch && matchesStatus;
+        });
+    }
+
+    // Display appointment records
+    function displayAppointments() {
+        const rows = filteredAppointments();
+
+        results.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Patient</th>
+                        <th>Provider</th>
+                        <th>Date and Time</th>
+                        <th>Status</th>
+                        <th>Reason</th>
+                        <th>Holiday Closure</th>
+                        ${editable ? '<th>Actions</th>' : ''}
+                    </tr>
+                </thead>
+
+                <tbody></tbody>
+            </table>
+        `;
+
+        const tbody = results.querySelector('tbody');
+
+        rows.forEach(appointment => {
+            const tr = document.createElement('tr');
+
+            columns.forEach(column => {
+                const td = document.createElement('td');
+
+                if (column === 'appointment_date') {
+                    td.textContent = appointment[column]
+                        .replace('T', ' ');
+                } else if (column === 'is_holiday_closure') {
+                    td.textContent =
+                        appointment[column] ? 'Yes' : 'No';
+                } else {
+                    td.textContent = appointment[column];
+                }
+
+                tr.appendChild(td);
+            });
+
+            if (editable) {
+                const actions = document.createElement('td');
+
+                const edit = document.createElement('button');
+                edit.textContent = 'Edit';
+                edit.onclick = () =>
+                    openAppointmentForm(appointment);
+
+                const remove = document.createElement('button');
+                remove.textContent = 'Delete';
+                remove.onclick = () =>
+                    deleteAppointment(appointment.id);
+
+                actions.append(edit, ' ', remove);
+                tr.appendChild(actions);
+            }
+
+            tbody.appendChild(tr);
+        });
+
+        module.querySelector('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL database`;
+    }
+
+    // READ appointments from PostgreSQL
+    async function loadAppointments() {
+        try {
+            appointments = await request('/api/appointments');
+
+            if (module.isConnected) {
+                displayAppointments();
+            }
+
+        } catch (error) {
+            notify(error.message, true);
+        }
+    }
+
+    // Populate dropdown menus from database records
+    function populateDropdown(select, rows, placeholder) {
+        select.replaceChildren();
+
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = placeholder;
+        select.appendChild(empty);
+
+        rows.forEach(row => {
+            const option = document.createElement('option');
+
+            option.value = row.id;
+            option.textContent = row.name;
+
+            select.appendChild(option);
+        });
+    }
+
+    // Open appointment form
+    async function openAppointmentForm(appointment = null) {
+        if (!editable) return;
+
+        editor.hidden = true;
+        form.reset();
+        notify('');
+
+        try {
+            // Retrieve both tables from PostgreSQL
+            const [patients, providers] = await Promise.all([
+                request('/api/patients'),
+                request('/api/providers')
+            ]);
+
+            if (!module.isConnected) return;
+
+            populateDropdown(
+                form.elements.patient_id,
+                patients,
+                'Select Patient'
+            );
+
+            populateDropdown(
+                form.elements.provider_id,
+                providers,
+                'Select Provider'
+            );
+
+            editingId = appointment ? appointment.id : null;
+
+            module.querySelector(
+                '#appointmentFormTitle'
+            ).textContent = appointment
+                ? 'Edit Appointment'
+                : 'Add Appointment';
+
+            if (appointment) {
+                form.elements.patient_id.value =
+                    appointment.patient_id;
+
+                form.elements.provider_id.value =
+                    appointment.provider_id;
+
+                form.elements.appointment_date.value =
+                    appointment.appointment_date.slice(0, 16);
+
+                form.elements.status.value =
+                    appointment.status;
+
+                form.elements.reason_for_visit.value =
+                    appointment.reason_for_visit;
+
+                form.elements.is_holiday_closure.checked =
+                    appointment.is_holiday_closure;
+            }
+
+            editor.hidden = false;
+
+        } catch (error) {
+            notify(error.message, true);
+        }
+    }
+
+    // CREATE or UPDATE appointment
+    form.onsubmit = async event => {
+        event.preventDefault();
+
+        if (!editable) return;
+
+        const data = {
+            patient_id: Number(form.elements.patient_id.value),
+
+            provider_id: Number(form.elements.provider_id.value),
+
+            appointment_date:
+                form.elements.appointment_date.value,
+
+            status: form.elements.status.value,
+
+            reason_for_visit:
+                form.elements.reason_for_visit.value,
+
+            is_holiday_closure:
+                form.elements.is_holiday_closure.checked
+        };
+
+        const updating = editingId !== null;
+
+        const url = updating
+            ? `/api/appointments/${editingId}`
+            : '/api/appointments';
+
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+
+        try {
+            const result = await request(url, {
+                method: updating ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+            editor.hidden = true;
+            form.reset();
+
+            notify(result.message);
+            await loadAppointments();
+
+        } catch (error) {
+            notify(error.message, true);
+
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    // DELETE appointment
+    async function deleteAppointment(id) {
+        if (!editable) return;
+
+        if (!confirm('Are you sure you want to delete this appointment?')) {
+            return;
+        }
+
+        try {
+            const result = await request(
+                `/api/appointments/${id}`,
+                { method: 'DELETE' }
+            );
+
+            editor.hidden = true;
+            notify(result.message);
+
+            await loadAppointments();
+
+        } catch (error) {
+            notify(error.message, true);
+        }
+    }
+
+    // Button and filter events
+    if (editable) {
+        $('#addAppointment').onclick = () =>
+            openAppointmentForm();
+    }
+
+    $('#cancelAppointment').onclick = () => {
+        editor.hidden = true;
+        form.reset();
+    };
+
+    search.oninput = displayAppointments;
+    filter.onchange = displayAppointments;
+
+    $('#export').onclick = () => {
+        csv(filteredAppointments(), columns);
+    };
+
+    await loadAppointments();
+}
 
 function render() {
   if (!role) return;
@@ -848,6 +1277,12 @@ function render() {
     // Retrieve providers from PostgreSQL
     if (page === 'providers') {
         renderProviders();
+        return;
+    }
+
+    // Retrieve appointments from PostgreSQL
+    if (page === 'appointments') {
+        renderAppointments();
         return;
     }
 
