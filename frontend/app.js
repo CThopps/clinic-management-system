@@ -1252,6 +1252,327 @@ async function renderAppointments() {
     await loadAppointments();
 }
 
+async function renderInventory() {
+    const editable = [
+        'Administrator',
+        'Pharmacist'
+    ].includes(role);
+
+    let medications = [];
+    let editingId = null;
+
+    $('#content').innerHTML = `
+        <div id="inventoryModule">
+            <h1>Inventory</h1>
+
+            <div class="panel">
+                <input id="search"
+                    placeholder="Search medications...">
+
+                ${editable ? `
+                    <button id="addMedication" class="primary">
+                        Add Medication
+                    </button>
+                ` : ''}
+
+                <button id="export">Export CSV</button>
+
+                <p id="inventoryMessage" role="alert"></p>
+
+                <div id="inventoryEditor" hidden>
+                    <h2 id="inventoryFormTitle">
+                        Add Medication
+                    </h2>
+
+                    <form id="inventoryForm">
+                        <label>Medication Name
+                            <input name="name" required>
+                        </label>
+
+                        <label>Medication Code
+                            <input name="code" required>
+                        </label>
+
+                        <label>Stock Quantity
+                            <input name="stock_quantity"
+                                type="number" min="0"
+                                step="1" required>
+                        </label>
+
+                        <label>Reorder Level
+                            <input name="reorder_level"
+                                type="number" min="0"
+                                step="1" required>
+                        </label>
+
+                        <label>Unit Price
+                            <input name="unit_price"
+                                type="number" min="0"
+                                step="0.01" required>
+                        </label>
+
+                        <button type="submit" class="primary">
+                            Save Medication
+                        </button>
+
+                        <button type="button" id="cancelMedication">
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
+            </div>
+        </div>
+    `;
+
+    const module = $('#inventoryModule');
+    const form = $('#inventoryForm');
+    const editor = $('#inventoryEditor');
+    const message = $('#inventoryMessage');
+    const results = $('#results');
+    const search = $('#search');
+
+    const columns = [
+        'id',
+        'name',
+        'code',
+        'stock_quantity',
+        'reorder_level',
+        'unit_price'
+    ];
+
+    // Send requests to the backend
+    async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            if (module.isConnected) {
+                showLogin();
+            }
+
+            throw new Error('Login required');
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        return data;
+    }
+
+    // Search medications
+    function filteredMedications() {
+        const term = search.value.toLowerCase();
+
+        return medications.filter(medication =>
+            [medication.name, medication.code]
+                .join(' ')
+                .toLowerCase()
+                .includes(term)
+        );
+    }
+
+    // Display medication records
+    function displayMedications() {
+        const rows = filteredMedications();
+
+        results.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Code</th>
+                        <th>Stock Quantity</th>
+                        <th>Reorder Level</th>
+                        <th>Unit Price</th>
+                        ${editable ? '<th>Actions</th>' : ''}
+                    </tr>
+                </thead>
+
+                <tbody></tbody>
+            </table>
+        `;
+
+        const tbody = results.querySelector('tbody');
+
+        rows.forEach(medication => {
+            const tr = document.createElement('tr');
+
+            columns.forEach(column => {
+                const td = document.createElement('td');
+                td.textContent = medication[column];
+                tr.appendChild(td);
+            });
+
+            if (editable) {
+                const actions = document.createElement('td');
+
+                const edit = document.createElement('button');
+                edit.textContent = 'Edit';
+                edit.onclick = () =>
+                    openMedicationForm(medication);
+
+                const remove = document.createElement('button');
+                remove.textContent = 'Delete';
+                remove.onclick = () =>
+                    deleteMedication(medication.id);
+
+                actions.append(edit, ' ', remove);
+                tr.appendChild(actions);
+            }
+
+            tbody.appendChild(tr);
+        });
+
+        module.querySelector('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL database`;
+    }
+
+    // READ medications
+    async function loadMedications() {
+        try {
+            medications = await request('/api/medications');
+
+            if (module.isConnected) {
+                displayMedications();
+            }
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Open add or edit form
+    function openMedicationForm(medication = null) {
+        if (!editable) return;
+
+        form.reset();
+        message.textContent = '';
+
+        editingId = medication ? medication.id : null;
+
+        module.querySelector(
+            '#inventoryFormTitle'
+        ).textContent = medication
+            ? 'Edit Medication'
+            : 'Add Medication';
+
+        if (medication) {
+            [
+                'name',
+                'code',
+                'stock_quantity',
+                'reorder_level',
+                'unit_price'
+            ].forEach(field => {
+                form.elements[field].value = medication[field];
+            });
+        }
+
+        editor.hidden = false;
+    }
+
+    // CREATE or UPDATE medication
+    form.onsubmit = async event => {
+        event.preventDefault();
+
+        if (!editable) return;
+
+        const data = {
+            name: form.elements.name.value,
+            code: form.elements.code.value,
+
+            stock_quantity:
+                Number(form.elements.stock_quantity.value),
+
+            reorder_level:
+                Number(form.elements.reorder_level.value),
+
+            unit_price:
+                Number(form.elements.unit_price.value)
+        };
+
+        const updating = editingId !== null;
+
+        const url = updating
+            ? `/api/medications/${editingId}`
+            : '/api/medications';
+
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+
+        try {
+            const result = await request(url, {
+                method: updating ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+            editor.hidden = true;
+            form.reset();
+
+            message.textContent = result.message;
+
+            await loadMedications();
+
+        } catch (error) {
+            message.textContent = error.message;
+
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    // DELETE medication
+    async function deleteMedication(id) {
+        if (!editable) return;
+
+        if (!confirm('Delete this medication?')) {
+            return;
+        }
+
+        try {
+            const result = await request(
+                `/api/medications/${id}`,
+                { method: 'DELETE' }
+            );
+
+            editor.hidden = true;
+            message.textContent = result.message;
+
+            await loadMedications();
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Button and search events
+    if (editable) {
+        $('#addMedication').onclick = () =>
+            openMedicationForm();
+    }
+
+    $('#cancelMedication').onclick = () => {
+        editor.hidden = true;
+        form.reset();
+    };
+
+    search.oninput = displayMedications;
+
+    $('#export').onclick = () => {
+        csv(filteredMedications(), columns);
+    };
+
+    await loadMedications();
+}
+
 function render() {
   if (!role) return;
 
@@ -1283,6 +1604,12 @@ function render() {
     // Retrieve appointments from PostgreSQL
     if (page === 'appointments') {
         renderAppointments();
+        return;
+    }
+
+    // Retrieve medications from PostgreSQL
+    if (page === 'inventory') {
+        renderInventory();
         return;
     }
 

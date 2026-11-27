@@ -87,6 +87,13 @@ app.use(
     require('./routes/appointments')
 );
 
+// Medication inventory management routes
+app.use(
+    '/api/medications',
+    requireRole('Administrator', 'Provider', 'Pharmacist'),
+    require('./routes/medications')
+);
+
 // Start the local server
 app.listen(PORT, 'localhost', () => {
     console.log(`Server running at http://localhost:${PORT}`);
