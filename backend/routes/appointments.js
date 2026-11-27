@@ -50,8 +50,20 @@ function handleError(res, error) {
     });
 }
 
-// READ all appointments
+// READ and filter appointments
 router.get('/', async (req, res) => {
+    const search = req.query.search || '';
+    const status = req.query.status || '';
+
+    if (typeof search !== 'string' ||
+        typeof status !== 'string' ||
+        (status && !statuses.includes(status))) {
+
+        return res.status(400).json({
+            error: 'Invalid search or filter'
+        });
+    }
+
     try {
         const result = await pool.query(`
             SELECT
@@ -72,8 +84,19 @@ router.get('/', async (req, res) => {
                 ON a.patient_id = p.patient_id
             JOIN public.providers pr
                 ON a.provider_id = pr.provider_id
+            WHERE (
+                p.first_name || ' ' || p.last_name ILIKE $1
+                OR pr.first_name || ' ' || pr.last_name ILIKE $1
+                OR a.reason_for_visit ILIKE $1
+                OR a.appointment_date::text ILIKE $1
+                OR a.status ILIKE $1
+            )
+            AND ($2 = '' OR a.status = $2)
             ORDER BY a.appointment_date DESC
-        `);
+        `, [
+            `%${search}%`,
+            status
+        ]);
 
         res.json(result.rows);
 

@@ -966,30 +966,9 @@ async function renderAppointments() {
         return data;
     }
 
-    // Search and filter appointments
-    function filteredAppointments() {
-        const term = search.value.toLowerCase();
-        const status = filter.value;
-
-        return appointments.filter(appointment => {
-            const matchesSearch = [
-                appointment.patient_name,
-                appointment.provider_name,
-                appointment.appointment_date,
-                appointment.reason_for_visit,
-                appointment.status
-            ].join(' ').toLowerCase().includes(term);
-
-            const matchesStatus =
-                !status || appointment.status === status;
-
-            return matchesSearch && matchesStatus;
-        });
-    }
-
     // Display appointment records
     function displayAppointments() {
-        const rows = filteredAppointments();
+        const rows = appointments;
 
         results.innerHTML = `
             <table>
@@ -1056,18 +1035,35 @@ async function renderAppointments() {
     }
 
     // READ appointments from PostgreSQL
-    async function loadAppointments() {
-        try {
-            appointments = await request('/api/appointments');
+    let requestId = 0;
 
-            if (module.isConnected) {
+    async function loadAppointments() {
+        const currentRequest = ++requestId;
+
+        const params = new URLSearchParams({
+            search: search.value,
+            status: filter.value
+        });
+
+        try {
+            const rows = await request(
+                `/api/appointments?${params.toString()}`
+            );
+
+            if (module.isConnected &&
+                currentRequest === requestId) {
+
+                appointments = rows;
                 displayAppointments();
             }
 
         } catch (error) {
-            notify(error.message, true);
+            if (currentRequest === requestId) {
+                notify(error.message, true);
+            }
         }
     }
+
 
     // Populate dropdown menus from database records
     function populateDropdown(select, rows, placeholder) {
@@ -1242,11 +1238,11 @@ async function renderAppointments() {
         form.reset();
     };
 
-    search.oninput = displayAppointments;
-    filter.onchange = displayAppointments;
+    search.oninput = loadAppointments;
+    filter.onchange = loadAppointments;
 
     $('#export').onclick = () => {
-        csv(filteredAppointments(), columns);
+        csv(appointments, columns);
     };
 
     await loadAppointments();
