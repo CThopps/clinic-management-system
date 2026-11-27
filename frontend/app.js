@@ -2776,7 +2776,9 @@ async function renderDashboard() {
     $('#content').innerHTML = `
         <div id="dashboardModule">
             <h1>Dashboard</h1>
-
+            ${role === 'Administrator' ? `
+                <a href="/holidays.html">Canadian Public Holidays</a>
+            ` : ''}
             <div class="panel">
                 <h2>Clinic Overview</h2>
 

@@ -134,6 +134,13 @@ app.use(
     require('./routes/reports')
 );
 
+// External holiday API routes
+app.use(
+    '/api/holidays',
+    requireRole('Administrator'),
+    require('./routes/holidays')
+);
+
 // Start the local server
 app.listen(PORT, 'localhost', () => {
     console.log(`Server running at http://localhost:${PORT}`);
