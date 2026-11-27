@@ -101,6 +101,13 @@ app.use(
     require('./routes/prescriptions')
 );
 
+// Refill request management routes
+app.use(
+    '/api/refills',
+    requireRole('Administrator', 'Provider', 'Pharmacist'),
+    require('./routes/refills')
+);
+
 // Start the local server
 app.listen(PORT, 'localhost', () => {
     console.log(`Server running at http://localhost:${PORT}`);

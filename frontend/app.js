@@ -2120,6 +2120,358 @@ async function renderPrescriptions() {
     await loadPrescriptions();
 }
 
+async function renderRefills() {
+    const editable = [
+        'Administrator',
+        'Provider',
+        'Pharmacist'
+    ].includes(role);
+
+    let refills = [];
+    let editingId = null;
+
+    $('#content').innerHTML = `
+        <div id="refillModule">
+            <h1>Refill Requests</h1>
+
+            <div class="panel">
+                <input id="search"
+                    placeholder="Search refill requests...">
+
+                <select id="filter">
+                    <option value="">All Statuses</option>
+                    <option value="PENDING">Pending</option>
+                    <option value="APPROVED">Approved</option>
+                    <option value="DENIED">Denied</option>
+                </select>
+
+                ${editable ? `
+                    <button id="addRefill" class="primary">
+                        Add Refill Request
+                    </button>
+                ` : ''}
+
+                <button id="export">Export CSV</button>
+
+                <p id="refillMessage" role="alert"></p>
+
+                <div id="refillEditor" hidden>
+                    <h2 id="refillFormTitle">
+                        Add Refill Request
+                    </h2>
+
+                    <form id="refillForm">
+                        <label>Prescription
+                            <select name="prescription_id" required>
+                            </select>
+                        </label>
+
+                        <label>Status
+                            <select name="status">
+                                <option value="PENDING">
+                                    Pending
+                                </option>
+                                <option value="APPROVED">
+                                    Approved
+                                </option>
+                                <option value="DENIED">
+                                    Denied
+                                </option>
+                            </select>
+                        </label>
+
+                        <button type="submit" class="primary">
+                            Save Request
+                        </button>
+
+                        <button type="button" id="cancelRefill">
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
+            </div>
+        </div>
+    `;
+
+    const module = $('#refillModule');
+    const form = $('#refillForm');
+    const editor = $('#refillEditor');
+    const message = $('#refillMessage');
+    const results = $('#results');
+    const search = $('#search');
+    const filter = $('#filter');
+
+    const columns = [
+        'id',
+        'prescription_id',
+        'patient_name',
+        'request_date',
+        'status',
+        'processed_by'
+    ];
+
+    // Send requests to the backend
+    async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            if (module.isConnected) {
+                showLogin();
+            }
+
+            throw new Error('Login required');
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        return data;
+    }
+
+    // Search and filter refill requests
+    function filteredRefills() {
+        const term = search.value.toLowerCase();
+        const status = filter.value;
+
+        return refills.filter(refill => {
+            const matchesSearch = [
+                refill.id,
+                refill.prescription_id,
+                refill.patient_name,
+                refill.status,
+                refill.processed_by
+            ].join(' ').toLowerCase().includes(term);
+
+            const matchesStatus =
+                !status || refill.status === status;
+
+            return matchesSearch && matchesStatus;
+        });
+    }
+
+    // Display refill records
+    function displayRefills() {
+        const rows = filteredRefills();
+
+        results.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Prescription ID</th>
+                        <th>Patient</th>
+                        <th>Request Date</th>
+                        <th>Status</th>
+                        <th>Processed By</th>
+                        ${editable ? '<th>Actions</th>' : ''}
+                    </tr>
+                </thead>
+
+                <tbody></tbody>
+            </table>
+        `;
+
+        const tbody = results.querySelector('tbody');
+
+        rows.forEach(refill => {
+            const tr = document.createElement('tr');
+
+            columns.forEach(column => {
+                const td = document.createElement('td');
+                td.textContent = refill[column] ?? '';
+                tr.appendChild(td);
+            });
+
+            if (editable) {
+                const actions = document.createElement('td');
+
+                const edit = document.createElement('button');
+                edit.textContent = 'Edit';
+                edit.onclick = () => openRefillForm(refill);
+
+                const remove = document.createElement('button');
+                remove.textContent = 'Delete';
+                remove.onclick = () => deleteRefill(refill.id);
+
+                actions.append(edit, ' ', remove);
+                tr.appendChild(actions);
+            }
+
+            tbody.appendChild(tr);
+        });
+
+        module.querySelector('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL database`;
+    }
+
+    // READ refill requests
+    async function loadRefills() {
+        try {
+            refills = await request('/api/refills');
+
+            if (module.isConnected) {
+                displayRefills();
+            }
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Open add or edit form
+    async function openRefillForm(refill = null) {
+        if (!editable) return;
+
+        editor.hidden = true;
+        form.reset();
+        message.textContent = '';
+
+        try {
+            const prescriptions =
+                await request('/api/prescriptions');
+
+            if (!module.isConnected) return;
+
+            const select = form.elements.prescription_id;
+
+            select.replaceChildren();
+            select.appendChild(
+                new Option('Select Prescription', '')
+            );
+
+            prescriptions.forEach(prescription => {
+                select.appendChild(new Option(
+                    `#${prescription.id} - ${prescription.patient_name}`,
+                    prescription.id
+                ));
+            });
+
+            editingId = refill ? refill.id : null;
+
+            module.querySelector(
+                '#refillFormTitle'
+            ).textContent = refill
+                ? 'Edit Refill Request'
+                : 'Add Refill Request';
+
+            // Prescription cannot change when editing
+            select.disabled = refill !== null;
+
+            // New requests are always pending
+            form.elements.status.disabled = refill === null;
+
+            if (refill) {
+                select.value = refill.prescription_id;
+                form.elements.status.value = refill.status;
+            } else {
+                form.elements.status.value = 'PENDING';
+            }
+
+            editor.hidden = false;
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // CREATE or UPDATE refill request
+    form.onsubmit = async event => {
+        event.preventDefault();
+
+        if (!editable) return;
+
+        const updating = editingId !== null;
+
+        const data = updating
+            ? {
+                status: form.elements.status.value
+            }
+            : {
+                prescription_id: Number(
+                    form.elements.prescription_id.value
+                )
+            };
+
+        const url = updating
+            ? `/api/refills/${editingId}`
+            : '/api/refills';
+
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+
+        try {
+            const result = await request(url, {
+                method: updating ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+            editor.hidden = true;
+            form.reset();
+
+            message.textContent = result.message;
+
+            await loadRefills();
+
+        } catch (error) {
+            message.textContent = error.message;
+
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    // DELETE refill request
+    async function deleteRefill(id) {
+        if (!editable) return;
+
+        if (!confirm('Delete this refill request?')) {
+            return;
+        }
+
+        try {
+            const result = await request(
+                `/api/refills/${id}`,
+                { method: 'DELETE' }
+            );
+
+            editor.hidden = true;
+            message.textContent = result.message;
+
+            await loadRefills();
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Button and filter events
+    if (editable) {
+        $('#addRefill').onclick = () => openRefillForm();
+    }
+
+    $('#cancelRefill').onclick = () => {
+        editor.hidden = true;
+        form.reset();
+    };
+
+    search.oninput = displayRefills;
+    filter.onchange = displayRefills;
+
+    $('#export').onclick = () => {
+        csv(filteredRefills(), columns);
+    };
+
+    await loadRefills();
+}
+
 function render() {
   if (!role) return;
 
@@ -2164,7 +2516,13 @@ function render() {
     if (page === 'prescriptions') {
         renderPrescriptions();
         return;
-}
+    }
+
+    // Retrieve refill requests from PostgreSQL
+    if (page === 'refills') {
+        renderRefills();
+        return;
+    }
 
   $('#content').innerHTML = page === 'dashboard' ? dashboard() : page === 'reports' ? reportPage() : management();
   if (page === 'dashboard') $('#openAppointments').onclick = () => {
