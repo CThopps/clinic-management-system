@@ -122,6 +122,13 @@ app.use(
     require('./routes/dashboard')
 );
 
+// Database report routes
+app.use(
+    '/api/reports',
+    requireRole('Administrator'),
+    require('./routes/reports')
+);
+
 // Start the local server
 app.listen(PORT, 'localhost', () => {
     console.log(`Server running at http://localhost:${PORT}`);

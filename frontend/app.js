@@ -2839,6 +2839,166 @@ async function renderDashboard() {
     }
 }
 
+async function renderReports() {
+    $('#content').innerHTML = `
+        <div id="reportsModule">
+            <h1>Reports</h1>
+
+            <div class="panel">
+                <label>Select Report
+                    <select id="reportSelect"></select>
+                </label>
+
+                <button id="export" disabled>
+                    Export CSV
+                </button>
+
+                <p id="reportMessage" role="alert"></p>
+
+                <div id="results"></div>
+                <p id="recordCount"></p>
+            </div>
+        </div>
+    `;
+
+    const module = $('#reportsModule');
+    const select = $('#reportSelect');
+    const results = $('#results');
+    const message = $('#reportMessage');
+    const exportButton = $('#export');
+
+    let rows = [];
+    let columns = [];
+    let requestId = 0;
+
+    // Send requests to the backend
+    async function request(url) {
+        const response = await fetch(url);
+        const data = await response.json();
+
+        if (response.status === 401) {
+            if (module.isConnected) {
+                showLogin();
+            }
+
+            throw new Error('Login required');
+        }
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        return data;
+    }
+
+    // Convert database names into readable headings
+    function formatName(name) {
+        return name
+            .replace(/^vw_/, '')
+            .replace(/_/g, ' ')
+            .replace(/\b\w/g, letter => letter.toUpperCase());
+    }
+
+    // Display the selected SQL view
+    function displayReport() {
+        const table = document.createElement('table');
+        const thead = document.createElement('thead');
+        const tbody = document.createElement('tbody');
+        const header = document.createElement('tr');
+
+        columns.forEach(column => {
+            const th = document.createElement('th');
+            th.textContent = formatName(column);
+            header.appendChild(th);
+        });
+
+        thead.appendChild(header);
+
+        rows.forEach(row => {
+            const tr = document.createElement('tr');
+
+            columns.forEach(column => {
+                const td = document.createElement('td');
+                td.textContent = row[column] ?? '';
+                tr.appendChild(td);
+            });
+
+            tbody.appendChild(tr);
+        });
+
+        table.append(thead, tbody);
+        results.replaceChildren(table);
+
+        module.querySelector('#recordCount').textContent =
+            `${rows.length} records · PostgreSQL view`;
+    }
+
+    // Retrieve the selected view
+    async function loadReport() {
+        const currentRequest = ++requestId;
+
+        message.textContent = '';
+        results.innerHTML = '';
+        exportButton.disabled = true;
+
+        module.querySelector('#recordCount').textContent = '';
+
+        try {
+            const data = await request(
+                `/api/reports/${select.value}`
+            );
+
+            if (!module.isConnected ||
+                currentRequest !== requestId) {
+                return;
+            }
+
+            rows = data.rows;
+            columns = data.columns;
+
+            displayReport();
+            exportButton.disabled = false;
+
+        } catch (error) {
+            if (currentRequest === requestId) {
+                message.textContent = error.message;
+            }
+        }
+    }
+
+    // Retrieve available SQL views
+    async function loadViews() {
+        try {
+            const views = await request('/api/reports');
+
+            if (!module.isConnected) return;
+
+            views.forEach(view => {
+                select.appendChild(
+                    new Option(formatName(view), view)
+                );
+            });
+
+            if (views.length > 0) {
+                await loadReport();
+            }
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    // Change selected report
+    select.onchange = loadReport;
+
+    // Export selected report
+    exportButton.onclick = () => {
+        csv(rows, columns);
+    };
+
+    await loadViews();
+}
+
 function render() {
   if (!role) return;
 
@@ -2900,6 +3060,11 @@ function render() {
     // Retrieve staff from PostgreSQL
     if (page === 'staff') {
        renderStaff();
+        return;
+    }
+
+    if (page === 'reports') {
+        renderReports();
         return;
     }
 
