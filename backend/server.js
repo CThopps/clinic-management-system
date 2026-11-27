@@ -35,6 +35,11 @@ app.use(express.static(
     path.join(__dirname, '../frontend')
 ));
 
+// Serve Chart.js
+app.use('/chartjs', express.static(
+    path.join(__dirname, '../node_modules/chart.js/dist')
+));
+
 // Test backend connectivity
 app.get('/api/health', (req, res) => {
     res.json({

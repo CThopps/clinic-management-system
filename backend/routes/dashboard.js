@@ -40,7 +40,21 @@ router.get('/', async (req, res) => {
                     AS low_stock_medications
         `);
 
-        res.json(result.rows[0]);
+        const chart = await pool.query(`
+            SELECT
+                p.first_name || ' ' || p.last_name AS provider,
+                COUNT(a.appointment_id)::int AS appointment_count
+            FROM public.providers p
+            LEFT JOIN public.appointments a
+                ON p.provider_id = a.provider_id
+            GROUP BY p.provider_id, p.first_name, p.last_name
+            ORDER BY appointment_count DESC
+        `);
+
+        res.json({
+            ...result.rows[0],
+            provider_counts: chart.rows
+        });
 
     } catch (error) {
         console.error(error);

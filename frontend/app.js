@@ -2763,7 +2763,16 @@ async function renderStaff() {
     await loadStaff();
 }
 
+let dashboardChart = null;
+
 async function renderDashboard() {
+
+    // Remove previous chart instance
+    if (dashboardChart) {
+        dashboardChart.destroy();
+        dashboardChart = null;
+    }
+
     $('#content').innerHTML = `
         <div id="dashboardModule">
             <h1>Dashboard</h1>
@@ -2783,6 +2792,11 @@ async function renderDashboard() {
 
                     <tbody id="dashboardResults"></tbody>
                 </table>
+
+                <h2>Appointments per Provider</h2>
+
+                <canvas id="providerChart"></canvas>
+
             </div>
         </div>
     `;
@@ -2829,6 +2843,35 @@ async function renderDashboard() {
             tr.append(name, count);
             results.appendChild(tr);
         });
+
+        // Generate appointment chart
+        dashboardChart = new Chart(
+            module.querySelector('#providerChart'),
+            {
+                type: 'bar',
+                data: {
+                    labels: data.provider_counts.map(
+                        row => row.provider
+                    ),
+                    datasets: [{
+                        label: 'Appointments',
+                        data: data.provider_counts.map(
+                            row => row.appointment_count
+                        )
+                    }]
+                },
+                options: {
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                precision: 0
+                            }
+                        }
+                    }
+                }
+            }
+        );
 
     } catch (error) {
         message.textContent = error.message;
