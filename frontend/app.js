@@ -1,75 +1,6 @@
-// Frontend-only data layer. Replace these operations with fetch() calls when the API is ready.
-const seed = {
-  patients: [
-    { id: 1, name: 'Alex Morgan', email: 'alex@example.test', phone: '555-0101' },
-    { id: 2, name: 'Jamie Chen', email: 'jamie@example.test', phone: '555-0102' },
-    { id: 3, name: 'Taylor Singh', email: 'taylor@example.test', phone: '555-0103' },
-    { id: 4, name: 'Jordan Lee', email: 'jordan@example.test', phone: '555-0104' }
-  ],
-  providers: [
-    { id: 1, name: 'Dr. Rivera', specialty: 'Family medicine' },
-    { id: 2, name: 'Dr. Patel', specialty: 'Internal medicine' },
-    { id: 3, name: 'Dr. Wilson', specialty: 'General practice' }
-  ],
-  appointments: [
-    { id: 1, patient: 'Alex Morgan', provider: 'Dr. Rivera', date: '2026-12-01', status: 'Scheduled' },
-    { id: 2, patient: 'Jamie Chen', provider: 'Dr. Patel', date: '2026-12-02', status: 'Scheduled' },
-    { id: 3, patient: 'Taylor Singh', provider: 'Dr. Rivera', date: '2026-12-02', status: 'Completed' },
-    { id: 4, patient: 'Jordan Lee', provider: 'Dr. Wilson', date: '2026-12-03', status: 'Cancelled' },
-    { id: 5, patient: 'Alex Morgan', provider: 'Dr. Rivera', date: '2026-12-04', status: 'Scheduled' }
-  ],
-  prescriptions: [
-    { id: 1, patient: 'Alex Morgan', medication: 'Amoxicillin', provider: 'Dr. Rivera', status: 'Active' },
-    { id: 2, patient: 'Jamie Chen', medication: 'Metformin', provider: 'Dr. Patel', status: 'Active' },
-    { id: 3, patient: 'Alex Morgan', medication: 'Cetirizine', provider: 'Dr. Rivera', status: 'Active' }
-  ],
-  refills: [
-    { id: 1, patient: 'Jamie Chen', medication: 'Metformin', status: 'Pending' },
-    { id: 2, patient: 'Alex Morgan', medication: 'Cetirizine', status: 'Approved' }
-  ],
-  inventory: [
-    { id: 1, medication: 'Amoxicillin', quantity: 80, threshold: 20 },
-    { id: 2, medication: 'Metformin', quantity: 12, threshold: 25 },
-    { id: 3, medication: 'Cetirizine', quantity: 45, threshold: 15 }
-  ],
-  staff: [
-    { id: 1, name: 'Demo administrator', role: 'Administrator' },
-    { id: 2, name: 'Dr. Rivera', role: 'Provider' },
-    { id: 3, name: 'Demo receptionist', role: 'Front desk' }
-  ]
-};
-const config = {
-  patients: ['Patients', 'Manage patient contact records.', 'name', 'email', 'phone'],
-  providers: ['Providers', 'Manage clinic providers.', 'name', 'specialty'],
-  appointments: ['Appointments', 'Schedule and track patient visits.', 'patient', 'provider', 'date', 'status'],
-  prescriptions: ['Prescriptions', 'Review and manage medication prescriptions.', 'patient', 'medication', 'provider', 'status'],
-  refills: ['Refill requests', 'Review and process prescription refill requests.', 'patient', 'medication', 'status'],
-  inventory: ['Medication inventory', 'Track medication stock and reorder thresholds.', 'medication', 'quantity', 'threshold'],
-  staff: ['Staff management', 'Manage staff account roles.', 'name', 'role']
-};
-const reports = [
-  ['vw_appointment_details', 'Appointment details', 'appointments'],
-  ['vw_busiest_providers', 'Busiest providers', 'counts'],
-  ['vw_repeat_prescription_patients', 'Repeat prescription patients', 'repeat'],
-  ['vw_appointment_coverage', 'Appointment coverage', 'coverage'],
-  ['vw_clinic_contact_directory', 'Clinic contact directory', 'directory'],
-  ['vw_low_stock_medications', 'Low stock medications', 'low'],
-  ['vw_pending_refills', 'Pending refills', 'pending'],
-  ['vw_provider_appointment_counts', 'Provider appointment counts', 'counts'],
-  ['vw_prescription_details', 'Prescription details', 'prescriptions'],
-  ['vw_refill_processing_overview', 'Refill processing overview', 'refills']
-];
-let data;
-try {
-  data = JSON.parse(localStorage.getItem('clinic-demo-v1')) || structuredClone(seed)
-} catch {
-  data = structuredClone(seed)
-}
-let page = 'dashboard', role = null, report = 0, editId = null;
-const $ = s => document.querySelector(s);
-const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const label = s => s === 'id' ? 'ID' : s[0].toUpperCase() + s.slice(1);
-const save = () => localStorage.setItem('clinic-demo-v1', JSON.stringify(data));
+// Clinic staff portal: live API-backed modules.
+let page = 'dashboard', role = null;
+const $ = selector => document.querySelector(selector);
 
 function toast(s) {
   $('#toast').textContent = s;
@@ -94,129 +25,14 @@ function allowed(k) {
     return false;
 }
 
-function canEdit(k) {
-    if (!allowed(k)) return false;
-    if (role === 'Administrator') return true;
-    if (role === 'Provider') {
-        return ['appointments', 'prescriptions', 'refills'].includes(k);
-    }
-    if (role === 'Receptionist') {
-        return ['patients', 'appointments'].includes(k);
-    }
-    if (role === 'Pharmacist') {
-        return ['inventory', 'refills'].includes(k);
-    }
-    return false;
-}
-
 function nav() {
   const links = [['dashboard', '▦', 'Dashboard'], ['patients', '♙', 'Patients'], ['providers', '✚', 'Providers'], ['appointments', '▣', 'Appointments'], ['prescriptions', '▤', 'Prescriptions'], ['refills', '↻', 'Refill requests'], ['inventory', '▧', 'Inventory'], ['reports', '▥', 'Reports / Views'], ['staff', '⚙', 'Staff management']];
-  $('#nav').innerHTML = '<div class="nav-label">Workspace</div>' + links.filter(x => allowed(x[0])).map(x => `<button data-page="${x[0]}" class="${page === x[0] ? 'active' : ''}"><span>${x[1]}</span>${x[2]}</button>`).join('');
+  $('#nav').innerHTML = '<div class="nav-label">Workspace</div>' + links.filter(x => allowed(x[0])).map(x => `<button data-page="${x[0]}" class="${page === x[0] ? 'active' : ''}" ${page === x[0] ? 'aria-current="page"' : ''}><span aria-hidden="true">${x[1]}</span>${x[2]}</button>`).join('');
   $('#nav').querySelectorAll('button').forEach(b => b.onclick = () => {
     page = b.dataset.page;
     $('aside').classList.remove('open');
     render()
   })
-}
-
-function table(rows, cols, editable = false) {
-  return `<div class="table-wrap"><table><thead><tr>${cols.map(c => `<th>${esc(label(c))}</th>`).join('')}${editable ? '<th>Actions</th>' : ''}</tr></thead><tbody>${rows.length ? rows.map(r => `<tr>${cols.map(c => `<td>${c === 'status' ? `<span class="pill ${['Pending', 'Scheduled'].includes(r[c]) ? 'warn' : ['Cancelled', 'Rejected'].includes(r[c]) ? 'muted' : ''}">${esc(r[c])}</span>` : esc(r[c])}</td>`).join('')}${editable ? `<td><button class="small" data-edit="${Number(r.id)}">Edit</button> <button class="small danger" data-delete="${Number(r.id)}">Delete</button></td>` : ''}</tr>`).join('') : `<tr><td colspan="${cols.length + Number(editable)}">No matching records.</td></tr>`}</tbody></table></div>`
-}
-
-function counts() {
-  return data.providers.map(p => ({ provider: p.name, appointments: data.appointments.filter(a => a.provider === p.name).length }))
-}
-
-function dashboard() {
-  let pending = data.refills.filter(r => r.status === 'Pending').length, low = data.inventory.filter(r => r.quantity <= r.threshold).length;
-  let stats = [['Patients', data.patients.length, 'Registered records'], ['Appointments', data.appointments.length, 'All recorded visits'], ['Pending refills', pending, 'Awaiting review'], ['Low stock', low, 'Needs attention']];
-  let c = counts(), max = Math.max(1, ...c.map(x => x.appointments));
-  return `<div class="heading"><div><h1>Dashboard</h1><p>Overview of your clinic’s daily operations.</p></div><button class="primary" id="openAppointments">View appointments</button></div><div class="cards">${stats.map(s => `<div class="card"><small>${s[0]}</small><strong>${s[1]}</strong><span class="detail">${s[2]}</span></div>`).join('')}</div><div class="columns"><div class="panel"><h2>Appointments by provider</h2>${c.map(x => `<div class="bar-row"><span>${esc(x.provider)}</span><div class="track"><div class="fill" style="width:${100 * x.appointments / max}%"></div></div><b>${x.appointments}</b></div>`).join('')}<div class="note">Live chart from local demonstration records</div></div><div class="panel"><h2>Inventory alerts</h2>${table(data.inventory.filter(r => r.quantity <= r.threshold), ['medication', 'quantity', 'threshold'])}</div></div><div class="panel"><h2>Scheduled appointments</h2>${table(data.appointments.filter(a => a.status === 'Scheduled'), ['patient', 'provider', 'date', 'status'])}</div>`
-}
-
-function management() {
-  let [title, desc, ...fields] = config[page];
-  let options = [...new Set(data[page].map(r => r.status).filter(Boolean))];
-  return `<div class="heading"><div><h1>${title}</h1><p>${desc}</p></div>${canEdit(page) ? '<button class="primary" id="add">+ Add record</button>' : ''}</div><div class="panel"><div class="toolbar"><input type="search" id="search" placeholder="Search records…" aria-label="Search records">${options.length ? `<select id="filter" aria-label="Filter status"><option value="">All statuses</option>${options.map(o => `<option>${esc(o)}</option>`).join('')}</select>` : ''}<button id="export">Export CSV</button></div><div id="results">${table(data[page], ['id', ...fields], canEdit(page))}</div><div class="note" id="recordCount">${data[page].length} records · Local demo data</div></div>`
-}
-
-function filtered() {
-  let q = ($('#search')?.value || '').toLowerCase(), f = $('#filter')?.value || '';
-  return data[page].filter(r => Object.values(r).some(v => String(v).toLowerCase().includes(q)) && (!f || r.status === f))
-}
-
-function refreshTable() {
-  let rows = filtered();
-  $('#results').innerHTML = table(rows, ['id', ...config[page].slice(2)], canEdit(page));
-  $('#recordCount').textContent = `${rows.length} records · Local demo data`;
-  bindRows()
-}
-
-function bindRows() {
-  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openEditor(Number(b.dataset.edit)));
-  document.querySelectorAll('[data-delete]').forEach(b => b.onclick = () => {
-    if (!canEdit(page)) return;
-    if (confirm('Delete this demo record?')) {
-      data[page] = data[page].filter(r => r.id !== Number(b.dataset.delete));
-      save();
-      render();
-      toast('Record deleted')
-    }
-  })
-}
-
-function openEditor(id = null) {
-  if (!canEdit(page)) return;
-  editId = id;
-  let r = data[page].find(x => x.id === id) || {};
-  $('#formTitle').textContent = id ? 'Edit record' : 'Add record';
-  $('#fields').innerHTML = config[page].slice(2).map(f => {
-    let opts = f === 'patient' ? data.patients.map(x => x.name) : f === 'provider' ? data.providers.map(x => x.name) : f === 'medication' && page !== 'inventory' ? data.inventory.map(x => x.medication) : f === 'role' ? ['Administrator', 'Provider', 'Front desk'] : f === 'status' ? ({ appointments: ['Scheduled', 'Completed', 'Cancelled'], prescriptions: ['Active', 'Completed', 'Cancelled'], refills: ['Pending', 'Approved', 'Rejected'] })[page] : null;
-    let type = ({ email: 'email', date: 'date', quantity: 'number', threshold: 'number', phone: 'tel' })[f] || 'text';
-    return `<label>${label(f)}${opts ? `<select name="${f}" required><option value="">Select…</option>${opts.map(o => `<option ${r[f] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input name="${f}" type="${type}" ${type === 'number' ? 'min="0" step="1"' : ''} value="${esc(r[f])}" required>`}</label>`
-  }).join('');
-  $('#editor').showModal()
-}
-
-$('#recordForm').onsubmit = e => {
-  e.preventDefault();
-  if (!canEdit(page)) return;
-  let r = Object.fromEntries(new FormData(e.target));
-  for (let k of ['quantity', 'threshold']) if (k in r) r[k] = Number(r[k]);
-  if (editId) {
-    let i = data[page].findIndex(x => x.id === editId);
-    data[page][i] = { id: editId, ...r }
-  } else data[page].push({ id: Math.max(0, ...data[page].map(x => x.id)) + 1, ...r });
-  save();
-  $('#editor').close();
-  render();
-  toast('Record saved')
-};
-$('#cancel').onclick = () => $('#editor').close();
-
-function reportRows(type) {
-  switch (type) {
-    case 'counts':
-      return [counts(), ['provider', 'appointments']];
-    case 'repeat':
-      return [data.patients.map(p => ({ patient: p.name, prescriptions: data.prescriptions.filter(r => r.patient === p.name).length })).filter(p => p.prescriptions > 1), ['patient', 'prescriptions']];
-    case 'coverage':
-      return [data.providers.map(p => ({ provider: p.name, scheduled: data.appointments.filter(a => a.provider === p.name && a.status === 'Scheduled').length })), ['provider', 'scheduled']];
-    case 'directory':
-      return [data.patients.map(p => ({ name: p.name, email: p.email, phone: p.phone })), ['name', 'email', 'phone']];
-    case 'low':
-      return [data.inventory.filter(r => r.quantity <= r.threshold), ['medication', 'quantity', 'threshold']];
-    case 'pending':
-      return [data.refills.filter(r => r.status === 'Pending'), ['patient', 'medication', 'status']];
-    default:
-      return [data[type], config[type].slice(2)]
-  }
-}
-
-function reportPage() {
-  let [rows, cols] = reportRows(reports[report][2]);
-  if (report === 1) rows = [...rows].sort((a, b) => b.appointments - a.appointments).slice(0, 1);
-  return `<h1>Reports & SQL views</h1><p>Preview the ten Phase II report interfaces.</p><div class="report-list">${reports.map((r, i) => `<button data-report="${i}" class="${i === report ? 'active' : ''}">${i + 1}. ${r[1]}</button>`).join('')}</div><div class="panel"><div class="heading"><div><h2>${reports[report][1]}</h2><span class="note">${reports[report][0]}</span></div><button id="reportExport">Export CSV</button></div>${table(rows, cols)}<div class="note">Illustrative JavaScript results only. Actual SQL view results will come from the backend.</div></div>`
 }
 
 function csv(rows, cols) {
@@ -242,7 +58,8 @@ async function renderPatients() {
             <h1>Patients</h1>
 
             <div class="panel">
-                <input id="search" placeholder="Search patients...">
+                <div class="toolbar">
+                <input id="search" type="search" aria-label="Search patients..." placeholder="Search patients...">
 
                 ${editable ? `
                     <button id="addPatient" class="primary">
@@ -251,10 +68,11 @@ async function renderPatients() {
                 ` : ''}
 
                 <button id="export">Export CSV</button>
+                </div>
 
                 <p id="patientMessage" role="alert"></p>
 
-                <div id="patientEditor" hidden>
+                <div id="patientEditor" class="record-editor" hidden>
                     <h2 id="patientFormTitle">Add Patient</h2>
 
                     <form id="patientForm">
@@ -296,7 +114,7 @@ async function renderPatients() {
                     </form>
                 </div>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -379,10 +197,12 @@ async function renderPatients() {
 
                 const edit = document.createElement('button');
                 edit.textContent = 'Edit';
+                edit.className = 'small';
                 edit.onclick = () => openPatientForm(patient);
 
                 const remove = document.createElement('button');
                 remove.textContent = 'Delete';
+                remove.className = 'small danger';
                 remove.onclick = () => deletePatient(patient.id);
 
                 actions.append(edit, ' ', remove);
@@ -534,7 +354,8 @@ async function renderProviders() {
             <h1>Providers</h1>
 
             <div class="panel">
-                <input id="search" placeholder="Search providers...">
+                <div class="toolbar">
+                <input id="search" type="search" aria-label="Search providers..." placeholder="Search providers...">
 
                 ${editable ? `
                     <button id="addProvider" class="primary">
@@ -543,10 +364,11 @@ async function renderProviders() {
                 ` : ''}
 
                 <button id="export">Export CSV</button>
+                </div>
 
                 <p id="providerMessage" role="alert"></p>
 
-                <div id="providerEditor" hidden>
+                <div id="providerEditor" class="record-editor" hidden>
                     <h2 id="providerFormTitle">Add Provider</h2>
 
                     <form id="providerForm">
@@ -584,7 +406,7 @@ async function renderProviders() {
                     </form>
                 </div>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -680,10 +502,12 @@ async function renderProviders() {
 
                 const edit = document.createElement('button');
                 edit.textContent = 'Edit';
+                edit.className = 'small';
                 edit.onclick = () => openProviderForm(provider);
 
                 const remove = document.createElement('button');
                 remove.textContent = 'Delete';
+                remove.className = 'small danger';
                 remove.onclick = () => deleteProvider(provider.id);
 
                 actions.append(edit, ' ', remove);
@@ -837,10 +661,10 @@ async function renderAppointments() {
             <h1>Appointments</h1>
 
             <div class="panel">
-                <input id="search"
-                    placeholder="Search appointments...">
+                <div class="toolbar">
+                <input id="search" type="search" aria-label="Search appointments..." placeholder="Search appointments...">
 
-                <select id="filter">
+                <select id="filter" aria-label="Filter by status">
                     <option value="">All Statuses</option>
                     <option value="SCHEDULED">Scheduled</option>
                     <option value="COMPLETED">Completed</option>
@@ -855,10 +679,11 @@ async function renderAppointments() {
                 ` : ''}
 
                 <button id="export">Export CSV</button>
+                </div>
 
                 <p id="appointmentMessage" role="alert"></p>
 
-                <div id="appointmentEditor" hidden>
+                <div id="appointmentEditor" class="record-editor" hidden>
                     <h2 id="appointmentFormTitle">
                         Add Appointment
                     </h2>
@@ -916,7 +741,7 @@ async function renderAppointments() {
                     </form>
                 </div>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -1015,11 +840,13 @@ async function renderAppointments() {
 
                 const edit = document.createElement('button');
                 edit.textContent = 'Edit';
+                edit.className = 'small';
                 edit.onclick = () =>
                     openAppointmentForm(appointment);
 
                 const remove = document.createElement('button');
                 remove.textContent = 'Delete';
+                remove.className = 'small danger';
                 remove.onclick = () =>
                     deleteAppointment(appointment.id);
 
@@ -1262,8 +1089,8 @@ async function renderInventory() {
             <h1>Inventory</h1>
 
             <div class="panel">
-                <input id="search"
-                    placeholder="Search medications...">
+                <div class="toolbar">
+                <input id="search" type="search" aria-label="Search medications..." placeholder="Search medications...">
 
                 ${editable ? `
                     <button id="addMedication" class="primary">
@@ -1272,10 +1099,11 @@ async function renderInventory() {
                 ` : ''}
 
                 <button id="export">Export CSV</button>
+                </div>
 
                 <p id="inventoryMessage" role="alert"></p>
 
-                <div id="inventoryEditor" hidden>
+                <div id="inventoryEditor" class="record-editor" hidden>
                     <h2 id="inventoryFormTitle">
                         Add Medication
                     </h2>
@@ -1317,7 +1145,7 @@ async function renderInventory() {
                     </form>
                 </div>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -1409,11 +1237,13 @@ async function renderInventory() {
 
                 const edit = document.createElement('button');
                 edit.textContent = 'Edit';
+                edit.className = 'small';
                 edit.onclick = () =>
                     openMedicationForm(medication);
 
                 const remove = document.createElement('button');
                 remove.textContent = 'Delete';
+                remove.className = 'small danger';
                 remove.onclick = () =>
                     deleteMedication(medication.id);
 
@@ -1587,8 +1417,8 @@ async function renderPrescriptions() {
             <h1>Prescriptions</h1>
 
             <div class="panel">
-                <input id="search"
-                    placeholder="Search prescriptions...">
+                <div class="toolbar">
+                <input id="search" type="search" aria-label="Search prescriptions..." placeholder="Search prescriptions...">
 
                 ${editable ? `
                     <button id="addPrescription" class="primary">
@@ -1597,10 +1427,11 @@ async function renderPrescriptions() {
                 ` : ''}
 
                 <button id="export">Export CSV</button>
+                </div>
 
                 <p id="prescriptionMessage" role="alert"></p>
 
-                <div id="prescriptionEditor" hidden>
+                <div id="prescriptionEditor" class="record-editor" hidden>
                     <h2 id="prescriptionFormTitle">
                         Add Prescription
                     </h2>
@@ -1648,7 +1479,7 @@ async function renderPrescriptions() {
                     </form>
                 </div>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -1759,11 +1590,13 @@ async function renderPrescriptions() {
 
                 const edit = document.createElement('button');
                 edit.textContent = 'Edit';
+                edit.className = 'small';
                 edit.onclick = () =>
                     openPrescriptionForm(prescription);
 
                 const remove = document.createElement('button');
                 remove.textContent = 'Delete';
+                remove.className = 'small danger';
                 remove.onclick = () =>
                     deletePrescription(prescription.id);
 
@@ -2131,10 +1964,10 @@ async function renderRefills() {
             <h1>Refill Requests</h1>
 
             <div class="panel">
-                <input id="search"
-                    placeholder="Search refill requests...">
+                <div class="toolbar">
+                <input id="search" type="search" aria-label="Search refill requests..." placeholder="Search refill requests...">
 
-                <select id="filter">
+                <select id="filter" aria-label="Filter by status">
                     <option value="">All Statuses</option>
                     <option value="PENDING">Pending</option>
                     <option value="APPROVED">Approved</option>
@@ -2148,10 +1981,11 @@ async function renderRefills() {
                 ` : ''}
 
                 <button id="export">Export CSV</button>
+                </div>
 
                 <p id="refillMessage" role="alert"></p>
 
-                <div id="refillEditor" hidden>
+                <div id="refillEditor" class="record-editor" hidden>
                     <h2 id="refillFormTitle">
                         Add Refill Request
                     </h2>
@@ -2186,7 +2020,7 @@ async function renderRefills() {
                     </form>
                 </div>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -2288,10 +2122,12 @@ async function renderRefills() {
 
                 const edit = document.createElement('button');
                 edit.textContent = 'Edit';
+                edit.className = 'small';
                 edit.onclick = () => openRefillForm(refill);
 
                 const remove = document.createElement('button');
                 remove.textContent = 'Delete';
+                remove.className = 'small danger';
                 remove.onclick = () => deleteRefill(refill.id);
 
                 actions.append(edit, ' ', remove);
@@ -2477,18 +2313,19 @@ async function renderStaff() {
             <h1>Staff Management</h1>
 
             <div class="panel">
-                <input id="search"
-                    placeholder="Search staff...">
+                <div class="toolbar">
+                <input id="search" type="search" aria-label="Search staff..." placeholder="Search staff...">
 
                 <button id="addStaff" class="primary">
                     Add Staff
                 </button>
 
                 <button id="export">Export CSV</button>
+                </div>
 
                 <p id="staffMessage" role="alert"></p>
 
-                <div id="staffEditor" hidden>
+                <div id="staffEditor" class="record-editor" hidden>
                     <h2 id="staffFormTitle">Add Staff</h2>
 
                     <form id="staffForm">
@@ -2531,7 +2368,7 @@ async function renderStaff() {
                     </form>
                 </div>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -2629,10 +2466,12 @@ async function renderStaff() {
 
             const edit = document.createElement('button');
             edit.textContent = 'Edit';
+                edit.className = 'small';
             edit.onclick = () => openStaffForm(member);
 
             const remove = document.createElement('button');
             remove.textContent = 'Delete';
+                remove.className = 'small danger';
             remove.onclick = () => deleteStaff(member.id);
 
             actions.append(edit, ' ', remove);
@@ -2777,7 +2616,7 @@ async function renderDashboard() {
         <div id="dashboardModule">
             <h1>Dashboard</h1>
             ${role === 'Administrator' ? `
-                <a href="/holidays.html">Canadian Public Holidays</a>
+                <a class="button-link holiday-link" href="/holidays.html">Canadian Public Holidays</a>
             ` : ''}
             <div class="panel">
                 <h2>Clinic Overview</h2>
@@ -2795,9 +2634,10 @@ async function renderDashboard() {
                     <tbody id="dashboardResults"></tbody>
                 </table>
 
+                </div>
+            <div class="panel">
                 <h2>Appointments per Provider</h2>
-
-                <canvas id="providerChart"></canvas>
+                <div class="chart-wrap"><canvas id="providerChart" aria-label="Appointments per provider" role="img"></canvas></div>
 
             </div>
         </div>
@@ -2857,6 +2697,8 @@ async function renderDashboard() {
                     ),
                     datasets: [{
                         label: 'Appointments',
+                        backgroundColor: '#277a82',
+                        borderRadius: 4,
                         data: data.provider_counts.map(
                             row => row.appointment_count
                         )
@@ -2886,6 +2728,7 @@ async function renderReports() {
             <h1>Reports</h1>
 
             <div class="panel">
+                <div class="toolbar report-toolbar">
                 <label>Select Report
                     <select id="reportSelect"></select>
                 </label>
@@ -2898,9 +2741,10 @@ async function renderReports() {
                     Export PDF
                 </button>
 
+                </div>
                 <p id="reportMessage" role="alert"></p>
 
-                <div id="results"></div>
+                <div id="results" class="table-wrap"></div>
                 <p id="recordCount"></p>
             </div>
         </div>
@@ -3089,6 +2933,11 @@ function render() {
     }
   }
 
+  if (page !== 'dashboard' && dashboardChart) {
+    dashboardChart.destroy();
+    dashboardChart = null;
+  }
+
   nav();
   $('#roleLabel').textContent = role;
 
@@ -3145,29 +2994,7 @@ function render() {
         return;
     }
 
-  $('#content').innerHTML = page === 'dashboard' ? dashboard() : page === 'reports' ? reportPage() : management();
-  if (page === 'dashboard') $('#openAppointments').onclick = () => {
-    page = 'appointments';
-    render()
-  }; else if (page === 'reports') {
-    document.querySelectorAll('[data-report]').forEach(b => b.onclick = () => {
-      report = Number(b.dataset.report);
-      render()
-    });
-    $('#reportExport').onclick = () => {
-      let [rows, cols] = reportRows(reports[report][2]);
-      if (report === 1) rows = [...rows].sort((a, b) => b.appointments - a.appointments).slice(0, 1);
-      csv(rows, cols)
-    }
-  } else {
-    $('#search').oninput = refreshTable;
-    if ($('#filter')) $('#filter').onchange = refreshTable;
-    if ($('#add')) $('#add').onclick = () => openEditor();
-    $('#export').onclick = () => csv(filtered(), ['id', ...config[page].slice(2)]);
-    bindRows()
-  }
 }
-
 
 // Menu button
 $('#menu').onclick = () => {
@@ -3177,6 +3004,10 @@ $('#menu').onclick = () => {
 // Display login screen
 function showLogin() {
     role = null;
+    if (dashboardChart) {
+        dashboardChart.destroy();
+        dashboardChart = null;
+    }
 
     $('#login').hidden = false;
     $('#loginForm').reset();
@@ -3185,9 +3016,7 @@ function showLogin() {
     $('#nav').innerHTML = '';
     $('#roleLabel').textContent = '';
 
-    if ($('#editor').open) {
-        $('#editor').close();
-    }
+    $('aside').classList.remove('open');
 }
 
 // Open application after login
@@ -3281,6 +3110,3 @@ async function checkSession() {
 }
 
 checkSession();
-
-render();
-$('#login').hidden = false;

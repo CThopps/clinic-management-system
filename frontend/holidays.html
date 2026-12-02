@@ -2,59 +2,32 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Canadian Public Holidays</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Canadian Public Holidays | Clinic Operations</title>
     <link rel="stylesheet" href="style.css">
-    
-    <style>
-        body {
-            display: block;
-            padding: 30px;
-            font-family: Arial, sans-serif;
-            overflow: auto;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
-        }
-
-        th, td {
-            border: 1px solid #ccc;
-            padding: 10px;
-            text-align: left;
-        }
-
-        button {
-            padding: 8px 16px;
-            cursor: pointer;
-        }
-    </style>
-
 </head>
-<body>
-
-    <h1>Canadian Public Holidays — 2026</h1>
-
-    <a href="/index.html">Back to Clinic System</a>
-
-    <br><br>
-
-    <button id="importButton">Import Holidays</button>
-
-    <p id="message"></p>
-
-    <table>
-        <thead>
-            <tr>
-                <th>Date</th>
-                <th>Holiday</th>
-            </tr>
-        </thead>
-
-        <tbody id="results"></tbody>
-    </table>
-
+<body class="standalone">
+    <header>
+        <div class="holiday-brand"><span class="logo" aria-hidden="true">+</span><strong>Clinic Operations</strong></div>
+        <a class="button-link" href="/index.html">Back to staff portal</a>
+    </header>
+    <main id="content">
+        <h1>Canadian Public Holidays — 2026</h1>
+        <p>Reference calendar for clinic scheduling.</p>
+        <section class="panel">
+            <div class="toolbar">
+                <button class="primary" id="importButton">Import Holidays</button>
+            </div>
+            <p id="message" role="status"></p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Date</th><th>Holiday</th></tr></thead>
+                    <tbody id="results"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <footer>Demonstration data only · No real patient information</footer>
     <script>
         const results = document.getElementById('results');
         const message = document.getElementById('message');
@@ -118,6 +91,5 @@
 
         loadHolidays();
     </script>
-
 </body>
 </html>

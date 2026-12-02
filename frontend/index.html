@@ -14,8 +14,8 @@
             <span class="logo">+</span>
             <div>Clinic Operations<small>Staff portal</small></div>
         </div>
-        <nav id="nav"></nav>
-        <div class="aside-foot">SOFE 3700U · Group 25<br>Frontend prototype</div>
+        <nav id="nav" aria-label="Staff navigation"></nav>
+        <div class="aside-foot">Staff workspace<br>SOFE 3700U · Group 25</div>
     </aside>
     <main>
         <header>
@@ -31,18 +31,7 @@
         <section id="content"></section>
         <footer>Demonstration data only · No real patient information</footer>
     </main>
-    <dialog id="editor">
-        <form id="recordForm">
-            <h2 id="formTitle"></h2>
-            <div id="fields"></div>
-            <div class="actions">
-                <button type="button" id="cancel">Cancel</button>
-                <button class="primary" type="submit">Save record</button>
-            </div>
-        </form>
-    </dialog>
-    
-<section id="login">
+<section id="login" aria-label="Staff sign in">
     <form id="loginForm" class="login-card">
 
         <div class="logo">+</div>
@@ -65,7 +54,7 @@
                 placeholder="Password" required>
         </label>
 
-        <p id="loginError" style="color: #a32d35;"
+        <p id="loginError"
            role="alert"></p>
 
         <button class="primary" type="submit">
@@ -78,7 +67,7 @@
 </section>
 
 
-    <div id "toast" role "status"></div>
+    <div id="toast" role="status"></div>
 
 </body>
 
